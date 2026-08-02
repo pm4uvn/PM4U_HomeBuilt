@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { DEFECT_STATUS } from "@/lib/labels";
+import { uploadEntityFiles, deleteEntityFile, type UploadPhotosState } from "@/lib/documents";
 import type { DefectCategory, DefectSeverity, DefectStatus } from "@prisma/client";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -81,6 +82,52 @@ export async function updateDefect(defectId: string, fd: FormData) {
 export async function deleteDefect(defectId: string) {
   await requireUser();
   await prisma.defectLog.delete({ where: { id: defectId } });
+  revalidate();
+}
+
+/** Ảnh hiện trường bằng chứng gắn vào 1 khiếm khuyết */
+export async function uploadDefectPhotos(
+  defectId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ defectId }, projectId, "SITE_PHOTO", fd, "Chưa chọn ảnh nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Ghi âm giọng nói gắn vào 1 khiếm khuyết */
+export async function uploadDefectVoiceNote(
+  defectId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ defectId }, projectId, "VOICE_NOTE", fd, "Chưa có bản ghi âm nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Tệp tài liệu bất kỳ gắn vào 1 khiếm khuyết */
+export async function uploadDefectFile(
+  defectId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ defectId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Xóa 1 ảnh/ghi âm/tệp đã gắn vào khiếm khuyết (dùng chung cho cả 3 loại) */
+export async function deleteDefectDoc(id: string) {
+  await requireUser();
+  await deleteEntityFile(id);
   revalidate();
 }
 

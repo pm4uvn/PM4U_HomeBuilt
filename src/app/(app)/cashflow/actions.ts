@@ -65,13 +65,27 @@ export async function createOtherExpense(projectId: string, fd: FormData) {
 export async function updateOtherExpense(itemId: string, fd: FormData) {
   await requireUser();
   const status = str(fd, "status") as OtherExpenseStatus;
+  const category = str(fd, "category") as OtherExpenseCategory;
   await prisma.otherExpense.update({
     where: { id: itemId },
     data: {
+      category,
+      categoryLabel: category === "OTHER" ? (str(fd, "categoryLabel") || null) : null,
+      title: str(fd, "title"),
+      plannedCost: numOrNull(fd, "plannedCost") ?? 0,
+      expenseDate: str(fd, "expenseDate") ? new Date(str(fd, "expenseDate")) : null,
+      note: str(fd, "note") || null,
       status,
       actualCost: numOrNull(fd, "actualCost"),
     },
   });
+  revalidatePath("/cashflow");
+  revalidatePath("/");
+}
+
+export async function deleteOtherExpense(itemId: string) {
+  await requireUser();
+  await prisma.otherExpense.delete({ where: { id: itemId } });
   revalidatePath("/cashflow");
   revalidatePath("/");
 }

@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { ModalButton } from "@/components/Modal";
 import { PreviewButton } from "@/components/FilePreview";
+import { EntityFiles } from "@/components/Attachments";
 import { Button, Field, Input, Select, Textarea, Tag, Card } from "@/components/ui";
 import { PHASE_TYPE, INSPECTION_METHOD, WEATHER, MILESTONE_STATUS, INSPECTION_RESULT, DAILY_LOG_WORK_TYPE } from "@/lib/labels";
 import { fmtDate, fmtDateTime } from "@/lib/format";
@@ -20,9 +21,11 @@ import {
   uploadDailyLogItemPhotos, deleteDailyLogItemPhoto,
   uploadDailyLogVoiceNote, uploadMilestoneVoiceNote, uploadMilestoneTaskVoiceNote, uploadDailyLogItemVoiceNote,
   uploadMilestoneChecklistItemPhotos, deleteMilestoneChecklistItemPhoto, uploadMilestoneChecklistItemVoiceNote,
+  uploadDailyLogItemFile, uploadMilestoneTaskFile, uploadMilestoneChecklistItemFile,
   toggleChecklistItem, addChecklistItem, deleteChecklistItem,
   toggleMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateMilestoneTaskFields,
   addTodoComment, deleteTodoComment, toggleTodoReaction,
+  uploadTodoCommentPhotos, deleteTodoCommentPhoto,
 } from "./actions";
 import type { PhaseType, TodoCommentSource } from "@prisma/client";
 
@@ -833,21 +836,46 @@ const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"];
 export function TodoDiscussion({
   source,
   entityId,
+  projectId,
   comments,
   reactions,
   myEmail,
 }: {
   source: TodoCommentSource;
   entityId: string;
-  comments: { id: string; authorEmail: string; body: string; createdAt: string }[];
+  /** Cần để tải ảnh minh họa theo từng bình luận — bỏ trống thì ẩn nút chọn ảnh khi viết bình luận */
+  projectId?: string;
+  comments: { id: string; authorEmail: string; body: string; createdAt: string; photos?: DailyLogPhoto[] }[];
   reactions: { emoji: string; count: number; reactedByMe: boolean }[];
   myEmail: string;
 }) {
   const [open, setOpen] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [text, setText] = useState("");
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [sending, setSending] = useState(false);
   const [, startTransition] = useTransition();
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+
+  async function submitComment() {
+    const body = text.trim();
+    if (!body || sending) return;
+    setSending(true);
+    try {
+      const commentId = await addTodoComment(source, entityId, body);
+      if (commentId && pendingFiles.length > 0 && projectId) {
+        const fd = new FormData();
+        for (const f of pendingFiles) fd.append("files", f);
+        await uploadTodoCommentPhotos(commentId, projectId, {}, fd);
+      }
+      setText("");
+      setPendingFiles([]);
+      router.refresh();
+    } finally {
+      setSending(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -905,46 +933,98 @@ export function TodoDiscussion({
       {open && (
         <div className="mt-1.5 pl-2 border-l-2 border-grid space-y-1.5">
           {comments.map((c) => (
-            <div key={c.id} className="text-[12px] group flex items-start gap-1.5">
-              <span className="font-semibold text-ink-2 shrink-0">{c.authorEmail.split("@")[0]}:</span>
-              <span className="text-ink-2 flex-1 min-w-0 break-words">{c.body}</span>
-              <span className="text-[10px] text-muted shrink-0 whitespace-nowrap">{fmtDateTime(c.createdAt)}</span>
-              {c.authorEmail === myEmail && (
-                <button
-                  type="button"
-                  onClick={() => startTransition(() => { void deleteTodoComment(c.id); })}
-                  className="text-critical text-[10px] opacity-0 group-hover:opacity-100 shrink-0"
-                >
-                  ✕
-                </button>
+            <div key={c.id} className="text-[12px] group">
+              <div className="flex items-start gap-1.5">
+                <span className="font-semibold text-ink-2 shrink-0">{c.authorEmail.split("@")[0]}:</span>
+                <span className="text-ink-2 flex-1 min-w-0 break-words">{c.body}</span>
+                <span className="text-[10px] text-muted shrink-0 whitespace-nowrap">{fmtDateTime(c.createdAt)}</span>
+                {c.authorEmail === myEmail && (
+                  <button
+                    type="button"
+                    onClick={() => startTransition(() => { void deleteTodoComment(c.id); })}
+                    className="text-critical text-[10px] opacity-0 group-hover:opacity-100 shrink-0"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+              {c.photos && c.photos.length > 0 && (
+                <div className="flex flex-wrap gap-1 mt-1 ml-1">
+                  {c.photos.map((p, i) => (
+                    <div key={p.id} className="relative group/photo shrink-0">
+                      <PreviewButton
+                        url={p.url}
+                        mimeType="image/jpeg"
+                        title={p.title}
+                        siblings={c.photos!.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
+                        index={i}
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p.url} alt={p.title} className="w-10 h-10 object-cover rounded border border-line cursor-pointer" />
+                      </PreviewButton>
+                      <button
+                        type="button"
+                        onClick={() => { if (confirm(`Xóa ảnh "${p.title}"?`)) startTransition(() => { void deleteTodoCommentPhoto(p.id); }); }}
+                        className="absolute -top-1 -right-1 bg-critical text-white rounded-full w-3.5 h-3.5 text-[9px] leading-[14px] opacity-0 group-hover/photo:opacity-100"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           ))}
-          <div className="flex items-center gap-1.5">
-            <input
-              type="text"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key !== "Enter" || !text.trim()) return;
-                startTransition(() => { void addTodoComment(source, entityId, text); });
-                setText("");
-              }}
-              placeholder="Viết bình luận cập nhật..."
-              className="flex-1 min-w-0 text-[12px] bg-transparent border border-line rounded px-2 py-1 outline-none focus:border-brand"
-            />
-            <Button
-              type="button"
-              variant="default"
-              className="!py-1 !px-2 text-[11px]"
-              disabled={!text.trim()}
-              onClick={() => {
-                startTransition(() => { void addTodoComment(source, entityId, text); });
-                setText("");
-              }}
-            >
-              Gửi
-            </Button>
+          <div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") void submitComment(); }}
+                placeholder="Viết bình luận cập nhật..."
+                className="flex-1 min-w-0 text-[12px] bg-transparent border border-line rounded px-2 py-1 outline-none focus:border-brand"
+              />
+              {projectId && (
+                <>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => setPendingFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])])}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-[11px] text-ink-2 hover:text-brand shrink-0"
+                    title="Đính kèm ảnh vào bình luận này"
+                  >
+                    📷{pendingFiles.length > 0 ? ` ${pendingFiles.length}` : ""}
+                  </button>
+                </>
+              )}
+              <Button
+                type="button"
+                variant="default"
+                className="!py-1 !px-2 text-[11px]"
+                disabled={!text.trim() || sending}
+                onClick={() => void submitComment()}
+              >
+                {sending ? "Đang gửi..." : "Gửi"}
+              </Button>
+            </div>
+            {pendingFiles.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-1">
+                {pendingFiles.map((f, i) => (
+                  <span key={i} className="text-[10px] px-1.5 py-0.5 rounded bg-grid text-ink-2 flex items-center gap-1">
+                    {f.name}
+                    <button type="button" onClick={() => setPendingFiles((prev) => prev.filter((_, j) => j !== i))} className="text-critical">✕</button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -963,10 +1043,11 @@ export function DailyLogItemsView({
     id: string; label: string; isChecked: boolean; dueDate: string | null;
     milestoneName: string | null; vatTuName: string | null; workType: string | null;
     documentTitle: string | null; contractLabel: string | null; pic: string | null;
-    comments?: { id: string; authorEmail: string; body: string; createdAt: string }[];
+    comments?: { id: string; authorEmail: string; body: string; createdAt: string; photos?: DailyLogPhoto[] }[];
     reactions?: { emoji: string; count: number; reactedByMe: boolean }[];
     photos?: DailyLogPhoto[];
     voiceNotes?: DailyLogPhoto[];
+    files?: DailyLogPhoto[];
   }[];
   dayMilestoneNames?: string[];
   dayVatTuNames?: string[];
@@ -1026,6 +1107,7 @@ export function DailyLogItemsView({
                 <TodoDiscussion
                   source="DAILY_LOG"
                   entityId={it.id}
+                  projectId={projectId}
                   comments={it.comments ?? []}
                   reactions={it.reactions ?? []}
                   myEmail={myEmail}
@@ -1038,6 +1120,13 @@ export function DailyLogItemsView({
                       entityId={it.id}
                       projectId={projectId}
                       uploadAction={uploadDailyLogItemVoiceNote}
+                      onDelete={deleteDailyLogItemPhoto}
+                    />
+                    <EntityFiles
+                      files={it.files ?? []}
+                      entityId={it.id}
+                      projectId={projectId}
+                      uploadAction={uploadDailyLogItemFile}
                       onDelete={deleteDailyLogItemPhoto}
                     />
                   </div>
@@ -1535,11 +1624,11 @@ function ChecklistItemRow({
   it,
   projectId,
 }: {
-  it: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[] };
+  it: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[]; files?: DailyLogPhoto[] };
   projectId: string;
 }) {
   const [showPhotos, setShowPhotos] = useState(false);
-  const photoCount = (it.photos?.length ?? 0) + (it.voiceNotes?.length ?? 0);
+  const photoCount = (it.photos?.length ?? 0) + (it.voiceNotes?.length ?? 0) + (it.files?.length ?? 0);
 
   return (
     <div>
@@ -1576,6 +1665,13 @@ function ChecklistItemRow({
             uploadAction={uploadMilestoneChecklistItemVoiceNote}
             onDelete={deleteMilestoneChecklistItemPhoto}
           />
+          <EntityFiles
+            files={it.files ?? []}
+            entityId={it.id}
+            projectId={projectId}
+            uploadAction={uploadMilestoneChecklistItemFile}
+            onDelete={deleteMilestoneChecklistItemPhoto}
+          />
         </div>
       )}
     </div>
@@ -1591,7 +1687,7 @@ export function ChecklistPanel({
 }: {
   milestoneId: string;
   milestoneName: string;
-  items: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[] }[];
+  items: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[]; files?: DailyLogPhoto[] }[];
   /** Mẫu checklist tự quản lý (trang Mẫu Checklist) — ưu tiên hơn kho gợi ý cứng nếu trùng tên hạng mục */
   templates?: { category: string; items: string[] }[];
   projectId: string;
@@ -1695,6 +1791,7 @@ export type MilestoneTaskRow = {
   percentComplete: number;
   photos?: DailyLogPhoto[];
   voiceNotes?: DailyLogPhoto[];
+  files?: DailyLogPhoto[];
 };
 
 const WBS_EDIT_INPUT = "!py-0.5 text-[11px] border border-line rounded px-1 bg-page outline-none focus:border-brand";
@@ -1720,7 +1817,7 @@ function WbsTaskEditRow({ t, picListId, projectId }: { t: MilestoneTaskRow; picL
   const [showPhotos, setShowPhotos] = useState(false);
   const isDone = pct >= 100;
   const isLate = !isDone && !!due && new Date(due).getTime() < Date.now();
-  const photoCount = (t.photos?.length ?? 0) + (t.voiceNotes?.length ?? 0);
+  const photoCount = (t.photos?.length ?? 0) + (t.voiceNotes?.length ?? 0) + (t.files?.length ?? 0);
 
   return (
     <div>
@@ -1805,6 +1902,13 @@ function WbsTaskEditRow({ t, picListId, projectId }: { t: MilestoneTaskRow; picL
           uploadAction={uploadMilestoneTaskVoiceNote}
           onDelete={deleteMilestoneTaskPhoto}
         />
+        <EntityFiles
+          files={t.files ?? []}
+          entityId={t.id}
+          projectId={projectId}
+          uploadAction={uploadMilestoneTaskFile}
+          onDelete={deleteMilestoneTaskPhoto}
+        />
       </div>
     )}
     </div>
@@ -1882,7 +1986,7 @@ export type MilestoneRowData = {
   requestedAt: string | null;
   confirmDeadlineHrs: number;
   lastInspection: { result: string; method: string; confirmedAt: string; notes: string | null } | null;
-  checklistItems: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[] }[];
+  checklistItems: { id: string; label: string; isChecked: boolean; photos?: DailyLogPhoto[]; voiceNotes?: DailyLogPhoto[]; files?: DailyLogPhoto[] }[];
   tasks: MilestoneTaskRow[];
   photos?: DailyLogPhoto[];
   voiceNotes?: DailyLogPhoto[];

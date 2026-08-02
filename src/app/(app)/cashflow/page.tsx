@@ -397,7 +397,19 @@ export default async function CashflowPage() {
                     </Tag>
                   </td>
                   <td className="py-2 text-right">
-                    <UpdateOtherExpenseForm itemId={e.id} currentStatus={e.status} plannedCost={Number(e.plannedCost)} />
+                    <UpdateOtherExpenseForm
+                      item={{
+                        id: e.id,
+                        category: e.category,
+                        categoryLabel: e.categoryLabel,
+                        title: e.title,
+                        plannedCost: Number(e.plannedCost),
+                        actualCost: e.actualCost != null ? Number(e.actualCost) : null,
+                        expenseDate: e.expenseDate ? e.expenseDate.toISOString() : null,
+                        status: e.status,
+                        note: e.note,
+                      }}
+                    />
                   </td>
                 </tr>
               ))}

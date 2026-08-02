@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { requireUser } from "@/lib/auth";
 import { logAudit } from "@/lib/audit";
 import { RISK_STATUS } from "@/lib/labels";
+import { uploadEntityFiles, deleteEntityFile, type UploadPhotosState } from "@/lib/documents";
 import type { RiskCategory, RiskSeverity, RiskStatus, RiskProbability, RiskResponseStrategy, IdleCause } from "@prisma/client";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -118,6 +119,52 @@ export async function updateRiskMitigationActionLabel(id: string, label: string)
 export async function deleteRiskMitigationAction(id: string) {
   await requireUser();
   await prisma.riskMitigationAction.delete({ where: { id } });
+  revalidate();
+}
+
+/** Ảnh hiện trường bằng chứng gắn vào 1 hoạt động giảm thiểu rủi ro */
+export async function uploadRiskActionPhotos(
+  actionId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ riskMitigationActionId: actionId }, projectId, "SITE_PHOTO", fd, "Chưa chọn ảnh nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Ghi âm giọng nói gắn vào 1 hoạt động giảm thiểu rủi ro */
+export async function uploadRiskActionVoiceNote(
+  actionId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ riskMitigationActionId: actionId }, projectId, "VOICE_NOTE", fd, "Chưa có bản ghi âm nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Tệp tài liệu bất kỳ gắn vào 1 hoạt động giảm thiểu rủi ro */
+export async function uploadRiskActionFile(
+  actionId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ riskMitigationActionId: actionId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Xóa 1 ảnh/ghi âm/tệp đã gắn vào hoạt động giảm thiểu rủi ro (dùng chung cho cả 3 loại) */
+export async function deleteRiskActionDoc(id: string) {
+  await requireUser();
+  await deleteEntityFile(id);
   revalidate();
 }
 

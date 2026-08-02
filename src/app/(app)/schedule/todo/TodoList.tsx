@@ -13,11 +13,22 @@ import {
   deleteChecklistItem, updateChecklistItemLabel, addChecklistItemQuick,
   uploadMilestoneTaskVoiceNote, deleteMilestoneTaskPhoto, uploadDailyLogItemVoiceNote, deleteDailyLogItemPhoto,
   uploadMilestoneChecklistItemVoiceNote, deleteMilestoneChecklistItemPhoto,
+  uploadDailyLogItemFile, uploadMilestoneTaskFile, uploadMilestoneChecklistItemFile,
 } from "../actions";
-import { toggleRiskMitigationAction, deleteRiskMitigationAction, updateRiskMitigationActionLabel, addRiskMitigationAction } from "../../risks/actions";
-import { updateIssueStatus, deleteIssue, updateIssueTitle, addIssueQuick } from "../../issues/actions";
-import { updateDefectStatus, deleteDefect, updateDefectTitle, addDefectQuick } from "../../defects/actions";
+import {
+  toggleRiskMitigationAction, deleteRiskMitigationAction, updateRiskMitigationActionLabel, addRiskMitigationAction,
+  uploadRiskActionPhotos, uploadRiskActionVoiceNote, uploadRiskActionFile, deleteRiskActionDoc,
+} from "../../risks/actions";
+import {
+  updateIssueStatus, deleteIssue, updateIssueTitle, addIssueQuick,
+  uploadIssuePhotos, uploadIssueVoiceNote, uploadIssueFile, deleteIssueDoc,
+} from "../../issues/actions";
+import {
+  updateDefectStatus, deleteDefect, updateDefectTitle, addDefectQuick,
+  uploadDefectPhotos, uploadDefectVoiceNote, uploadDefectFile, deleteDefectDoc,
+} from "../../defects/actions";
 import { TodoDiscussion, DailyLogItemPhotos, MilestoneTaskPhotos, MilestoneChecklistItemPhotos, VoiceNotes } from "../forms";
+import { EntityPhotos, EntityFiles } from "@/components/Attachments";
 
 export type MilestoneOption = { id: string; name: string; phaseName: string };
 export type RiskOption = { id: string; title: string };
@@ -166,7 +177,7 @@ function naturalCompare(a: string, b: string): number {
  * remount lấy state mới mỗi khi dữ liệu đổi từ nơi khác (Gantt chi tiết, Detail Plan, Nhật ký) —
  * đảm bảo DB luôn là nguồn duy nhất.
  */
-/** Mọi nguồn đều bình luận/thả cảm xúc được; riêng ảnh/ghi âm chỉ DAILY_LOG, MILESTONE_TASK, MILESTONE_CHECKLIST có chỗ lưu trong DB (xem nhánh render bên dưới) */
+/** Mọi nguồn đều bình luận/thả cảm xúc/ảnh/ghi âm/tệp được — xem nhánh render riêng theo từng nguồn bên dưới */
 
 function TodoRow({ item, onToggle, myEmail }: { item: TodoItem; onToggle: (willBeDone: boolean) => void; myEmail: string }) {
   const [isPending, startTransition] = useTransition();
@@ -358,6 +369,7 @@ function TodoRow({ item, onToggle, myEmail }: { item: TodoItem; onToggle: (willB
               <TodoDiscussion
                 source={item.source as TodoCommentSource}
                 entityId={item.id}
+                projectId={item.projectId}
                 comments={item.comments ?? []}
                 reactions={item.reactions ?? []}
                 myEmail={myEmail}
@@ -372,6 +384,7 @@ function TodoRow({ item, onToggle, myEmail }: { item: TodoItem; onToggle: (willB
                     uploadAction={uploadDailyLogItemVoiceNote}
                     onDelete={deleteDailyLogItemPhoto}
                   />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadDailyLogItemFile} onDelete={deleteDailyLogItemPhoto} />
                 </div>
               )}
               {item.source === "MILESTONE_TASK" && (
@@ -384,6 +397,7 @@ function TodoRow({ item, onToggle, myEmail }: { item: TodoItem; onToggle: (willB
                     uploadAction={uploadMilestoneTaskVoiceNote}
                     onDelete={deleteMilestoneTaskPhoto}
                   />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadMilestoneTaskFile} onDelete={deleteMilestoneTaskPhoto} />
                 </div>
               )}
               {item.source === "MILESTONE_CHECKLIST" && (
@@ -396,6 +410,28 @@ function TodoRow({ item, onToggle, myEmail }: { item: TodoItem; onToggle: (willB
                     uploadAction={uploadMilestoneChecklistItemVoiceNote}
                     onDelete={deleteMilestoneChecklistItemPhoto}
                   />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadMilestoneChecklistItemFile} onDelete={deleteMilestoneChecklistItemPhoto} />
+                </div>
+              )}
+              {item.source === "RISK_MITIGATION" && (
+                <div className="flex flex-wrap gap-3 items-start">
+                  <EntityPhotos entityId={item.id} projectId={item.projectId} photos={item.photos ?? []} uploadAction={uploadRiskActionPhotos} onDelete={deleteRiskActionDoc} />
+                  <VoiceNotes notes={item.voiceNotes ?? []} entityId={item.id} projectId={item.projectId} uploadAction={uploadRiskActionVoiceNote} onDelete={deleteRiskActionDoc} />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadRiskActionFile} onDelete={deleteRiskActionDoc} />
+                </div>
+              )}
+              {item.source === "ISSUE" && (
+                <div className="flex flex-wrap gap-3 items-start">
+                  <EntityPhotos entityId={item.id} projectId={item.projectId} photos={item.photos ?? []} uploadAction={uploadIssuePhotos} onDelete={deleteIssueDoc} />
+                  <VoiceNotes notes={item.voiceNotes ?? []} entityId={item.id} projectId={item.projectId} uploadAction={uploadIssueVoiceNote} onDelete={deleteIssueDoc} />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadIssueFile} onDelete={deleteIssueDoc} />
+                </div>
+              )}
+              {item.source === "DEFECT" && (
+                <div className="flex flex-wrap gap-3 items-start">
+                  <EntityPhotos entityId={item.id} projectId={item.projectId} photos={item.photos ?? []} uploadAction={uploadDefectPhotos} onDelete={deleteDefectDoc} />
+                  <VoiceNotes notes={item.voiceNotes ?? []} entityId={item.id} projectId={item.projectId} uploadAction={uploadDefectVoiceNote} onDelete={deleteDefectDoc} />
+                  <EntityFiles entityId={item.id} projectId={item.projectId} files={item.files ?? []} uploadAction={uploadDefectFile} onDelete={deleteDefectDoc} />
                 </div>
               )}
             </div>

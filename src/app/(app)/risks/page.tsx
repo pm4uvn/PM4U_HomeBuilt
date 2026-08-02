@@ -2,6 +2,7 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
 import { getPicOptions } from "@/services/pic.service";
+import { getSignedUrl } from "@/lib/storage";
 import { Card, Tag, EmptyState } from "@/components/ui";
 import { fmtVND, fmtDate, daysBetween } from "@/lib/format";
 import { RISK_CATEGORY, RISK_SEVERITY, RISK_PROBABILITY, RISK_RESPONSE_STRATEGY, IDLE_CAUSE } from "@/lib/labels";
@@ -28,7 +29,7 @@ export default async function RisksPage() {
   const [risks, surveys, idleLogs, pilingRecords, contracts, autoAlerts] = await Promise.all([
     prisma.riskLog.findMany({
       where: { projectId: project.id },
-      include: { mitigationActions: { orderBy: { sortOrder: "asc" } } },
+      include: { mitigationActions: { orderBy: { sortOrder: "asc" }, include: { documents: true } } },
       orderBy: [{ status: "asc" }, { severity: "desc" }],
     }),
     prisma.neighborSurvey.findMany({ where: { projectId: project.id }, orderBy: { surveyDate: "desc" } }),
@@ -47,6 +48,22 @@ export default async function RisksPage() {
 
   const now = new Date();
   const picOptions = await getPicOptions(project.id, risks.map((r) => r.owner));
+
+  // Ảnh/ghi âm/tệp bằng chứng gắn vào từng hoạt động giảm thiểu rủi ro
+  const mediaByActionId = new Map<string, { photos: { id: string; url: string; title: string }[]; voiceNotes: { id: string; url: string; title: string }[]; files: { id: string; url: string; title: string }[] }>();
+  await Promise.all(
+    risks.flatMap((r) =>
+      r.mitigationActions.map(async (a) => {
+        const urls = await Promise.all(a.documents.map((doc) => getSignedUrl(doc.fileUrl)));
+        const resolved = a.documents.map((doc, i) => ({ id: doc.id, url: urls[i] ?? "", title: doc.title, docType: doc.docType })).filter((d) => d.url);
+        mediaByActionId.set(a.id, {
+          photos: resolved.filter((d) => d.docType === "SITE_PHOTO"),
+          voiceNotes: resolved.filter((d) => d.docType === "VOICE_NOTE"),
+          files: resolved.filter((d) => d.docType === "OTHER"),
+        });
+      }),
+    ),
+  );
 
   return (
     <div className="space-y-3">
@@ -96,7 +113,13 @@ export default async function RisksPage() {
                   </div>
                   {r.mitigationActions.length > 0 ? (
                     <RiskMitigationChecklist
-                      actions={r.mitigationActions.map((a) => ({ id: a.id, label: a.label, isDone: a.isDone }))}
+                      projectId={project.id}
+                      actions={r.mitigationActions.map((a) => ({
+                        id: a.id,
+                        label: a.label,
+                        isDone: a.isDone,
+                        ...(mediaByActionId.get(a.id) ?? { photos: [], voiceNotes: [], files: [] }),
+                      }))}
                     />
                   ) : (
                     r.mitigationPlan && (

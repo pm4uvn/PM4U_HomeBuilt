@@ -3,6 +3,8 @@
 import { useState, useTransition } from "react";
 import { ModalButton } from "@/components/Modal";
 import { Button, Field, Input, Select, Textarea, Tag, Card } from "@/components/ui";
+import { EntityPhotos, EntityFiles } from "@/components/Attachments";
+import { VoiceNotes } from "../schedule/forms";
 import { fmtDate } from "@/lib/format";
 import {
   RISK_CATEGORY, RISK_SEVERITY, RISK_STATUS, RISK_PROBABILITY, RISK_RESPONSE_STRATEGY,
@@ -13,6 +15,7 @@ import {
   createRisk, updateRisk, deleteRisk, updateRiskStatus, createNeighborSurvey,
   startIdleWait, stopIdleWait, createPilingRecord, addPileItem, addRiskFromTemplate,
   toggleRiskMitigationAction,
+  uploadRiskActionPhotos, uploadRiskActionVoiceNote, uploadRiskActionFile, deleteRiskActionDoc,
 } from "./actions";
 
 const opts = (m: Record<string, string>) =>
@@ -297,10 +300,52 @@ export function RiskTemplateLibrary({
   );
 }
 
-export type MitigationActionRow = { id: string; label: string; isDone: boolean };
+export type MitigationActionMedia = { id: string; url: string; title: string };
+export type MitigationActionRow = {
+  id: string;
+  label: string;
+  isDone: boolean;
+  photos?: MitigationActionMedia[];
+  voiceNotes?: MitigationActionMedia[];
+  files?: MitigationActionMedia[];
+};
+
+function MitigationActionItem({ a, projectId }: { a: MitigationActionRow; projectId: string }) {
+  const [showPhotos, setShowPhotos] = useState(false);
+  const count = (a.photos?.length ?? 0) + (a.voiceNotes?.length ?? 0) + (a.files?.length ?? 0);
+
+  return (
+    <li>
+      <div className="flex items-start gap-2 text-[12.5px]">
+        <input
+          type="checkbox"
+          className="mt-0.5"
+          defaultChecked={a.isDone}
+          onChange={(e) => toggleRiskMitigationAction(a.id, e.target.checked)}
+        />
+        <span className={a.isDone ? "text-muted line-through" : "text-ink-2"}>{a.label}</span>
+        <button
+          type="button"
+          onClick={() => setShowPhotos((s) => !s)}
+          className="text-[11px] text-ink-2 hover:text-brand whitespace-nowrap"
+          title="Ảnh, ghi âm & tệp bằng chứng"
+        >
+          📷🎙️{count > 0 ? ` ${count}` : ""}
+        </button>
+      </div>
+      {showPhotos && (
+        <div className="pl-6 mt-1 flex flex-wrap gap-3 items-start">
+          <EntityPhotos entityId={a.id} projectId={projectId} photos={a.photos ?? []} uploadAction={uploadRiskActionPhotos} onDelete={deleteRiskActionDoc} />
+          <VoiceNotes entityId={a.id} projectId={projectId} notes={a.voiceNotes ?? []} uploadAction={uploadRiskActionVoiceNote} onDelete={deleteRiskActionDoc} />
+          <EntityFiles entityId={a.id} projectId={projectId} files={a.files ?? []} uploadAction={uploadRiskActionFile} onDelete={deleteRiskActionDoc} />
+        </div>
+      )}
+    </li>
+  );
+}
 
 /** Checklist hoạt động giảm thiểu của 1 rủi ro — tick trực tiếp như nhật ký công trình, khỏi cần mở form riêng */
-export function RiskMitigationChecklist({ actions }: { actions: MitigationActionRow[] }) {
+export function RiskMitigationChecklist({ actions, projectId }: { actions: MitigationActionRow[]; projectId: string }) {
   if (actions.length === 0) return null;
   const doneCount = actions.filter((a) => a.isDone).length;
 
@@ -311,15 +356,7 @@ export function RiskMitigationChecklist({ actions }: { actions: MitigationAction
       </div>
       <ul className="mt-1 space-y-1">
         {actions.map((a) => (
-          <li key={a.id} className="flex items-start gap-2 text-[12.5px]">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              defaultChecked={a.isDone}
-              onChange={(e) => toggleRiskMitigationAction(a.id, e.target.checked)}
-            />
-            <span className={a.isDone ? "text-muted line-through" : "text-ink-2"}>{a.label}</span>
-          </li>
+          <MitigationActionItem key={a.id} a={a} projectId={projectId} />
         ))}
       </ul>
     </div>

@@ -120,6 +120,7 @@ export default async function ContractDetailPage({
       }),
     0,
   );
+  const stagePercentTotal = contract.paymentStages.reduce((s, p) => s + Number(p.percent), 0);
 
   return (
     <div className="space-y-3">
@@ -169,6 +170,11 @@ export default async function ContractDetailPage({
                 {fmtVND(Math.round(contract.paymentStages.length > 0 ? totalFromStages : value * (1 + Number(contract.vatRate) / 100)))}
               </dd>
             </div>
+            {contract.paymentStages.length > 0 && stagePercentTotal < 99.99 && (
+              <div className="text-right text-xs" style={{ color: "var(--warning)" }}>
+                ⚠️ Các đợt thanh toán mới chiếm {stagePercentTotal.toFixed(2)}% giá trị hợp đồng — bổ sung/sửa % các đợt cho đủ 100% nếu đã lên hết đợt thanh toán.
+              </div>
+            )}
             <div className="flex justify-between"><dt className="text-muted">Ký / Khởi công / Hoàn thành</dt><dd className="money">{fmtDate(contract.signedDate)} · {fmtDate(contract.startDate)} · {fmtDate(contract.plannedEndDate)}</dd></div>
             {contract.vendor.bankName && contract.vendor.bankAccountNumber && (
               <div className="flex justify-between">

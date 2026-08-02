@@ -249,14 +249,22 @@ function ContractValueFields({
         <div className="inline-flex rounded-lg border border-line overflow-hidden text-[13px] mb-2">
           <button
             type="button"
-            onClick={() => setMode("beforeVat")}
+            onClick={() => {
+              // Đổi tab phải quy đổi số đang gõ theo đúng nghĩa mới, không để nguyên số cũ rồi đổi cách hiểu
+              // (nếu không, số tiền thực tế sẽ bị lệch đúng % VAT mỗi lần đổi tab mà không gõ lại số).
+              if (mode === "withVat") setValueInput(typed > 0 ? String(Math.round(preVat)) : valueInput);
+              setMode("beforeVat");
+            }}
             className={`px-3 py-1.5 font-semibold ${mode === "beforeVat" ? "bg-brand text-white" : "bg-surface hover:bg-page"}`}
           >
             Trước VAT
           </button>
           <button
             type="button"
-            onClick={() => setMode("withVat")}
+            onClick={() => {
+              if (mode === "beforeVat") setValueInput(typed > 0 ? String(Math.round(withVat)) : valueInput);
+              setMode("withVat");
+            }}
             className={`px-3 py-1.5 font-semibold border-l border-line ${mode === "withVat" ? "bg-brand text-white" : "bg-surface hover:bg-page"}`}
           >
             Đã gồm VAT
@@ -1258,6 +1266,8 @@ export type ContractListRow = {
   vatRate: number;
   retentionPct: number;
   valueWithVat: number;
+  /** Tổng % các đợt thanh toán đã tạo — null nếu chưa có đợt nào. Dùng để cảnh báo khi chưa đủ 100%. */
+  stagePercentTotal: number | null;
   totalPaid: number;
   paidStagesCount: number;
   totalStagesCount: number;
@@ -1295,15 +1305,39 @@ export function ContractRow({
         </td>
         <td className="py-2.5 pr-2 text-right money font-bold">
           {fmtVND(Math.round(c.valueWithVat))}
-          <div className="text-muted text-xs font-normal">
-            ({fmtVND(c.contractValue)} + VAT {c.vatRate}%)
-          </div>
+          {c.stagePercentTotal != null && c.stagePercentTotal < 99.99 ? (
+            <>
+              <div className="text-muted text-xs font-normal">
+                = {c.stagePercentTotal.toFixed(2)}% của {fmtVND(Math.round(c.contractValue * (1 + c.vatRate / 100)))} (HĐ gốc {fmtVND(c.contractValue)} + VAT {c.vatRate}%)
+              </div>
+              <div className="text-xs font-normal" style={{ color: "var(--warning)" }}>
+                ⚠️ Các đợt mới chiếm {c.stagePercentTotal.toFixed(2)}% giá trị HĐ
+              </div>
+            </>
+          ) : (
+            <div className="text-muted text-xs font-normal">
+              ({fmtVND(c.contractValue)} + VAT {c.vatRate}%)
+            </div>
+          )}
         </td>
         <td className="py-2.5 pr-2 text-right money font-bold">
           {fmtVND(c.totalPaid)}
           <div className="text-muted text-xs font-normal">
             {c.paidStagesCount}/{c.totalStagesCount} đợt đã trả đủ
           </div>
+          {c.totalStagesCount > 0 && c.valueWithVat > 0 && (
+            (() => {
+              const paidPct = (c.totalPaid / c.valueWithVat) * 100;
+              const isFullyPaid = c.paidStagesCount === c.totalStagesCount && c.totalPaid >= c.valueWithVat - 1;
+              return (
+                <div className="mt-0.5">
+                  <Tag sev={isFullyPaid ? "good" : "neutral"}>
+                    {isFullyPaid ? "✅ Đã thanh toán xong" : `${paidPct.toFixed(1)}% giá trị HĐ`}
+                  </Tag>
+                </div>
+              );
+            })()
+          )}
         </td>
         <td className="py-2.5 pr-2">
           {c.stages.length === 0 ? (

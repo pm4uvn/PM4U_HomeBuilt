@@ -2,10 +2,11 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
 import { getPicOptions } from "@/services/pic.service";
+import { getSignedUrl } from "@/lib/storage";
 import { Card, Tag, EmptyState } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import { DEFECT_CATEGORY, DEFECT_SEVERITY, DEFECT_STATUS } from "@/lib/labels";
-import { CreateDefectForm, EditDefectForm, DeleteDefectButton, DefectStatusSelect, DefectActionChecklist } from "./forms";
+import { CreateDefectForm, EditDefectForm, DeleteDefectButton, DefectStatusSelect, DefectActionChecklist, DefectAttachments } from "./forms";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +31,27 @@ export default async function DefectsPage() {
   const [defects, contractRows] = await Promise.all([
     prisma.defectLog.findMany({
       where: { projectId: project.id },
-      include: { actions: { orderBy: { sortOrder: "asc" } }, contract: { select: { code: true, vendor: { select: { name: true } } } } },
+      include: { actions: { orderBy: { sortOrder: "asc" } }, contract: { select: { code: true, vendor: { select: { name: true } } } }, documents: true },
       orderBy: [{ status: "asc" }, { severity: "desc" }, { reportedDate: "desc" }],
     }),
     prisma.contract.findMany({ where: { projectId: project.id }, include: { vendor: { select: { name: true } } }, orderBy: { code: "asc" } }),
   ]);
   const contracts = contractRows.map((c) => ({ id: c.id, label: `${c.code} — ${c.vendor.name}` }));
   const picOptions = await getPicOptions(project.id, defects.map((d) => d.owner));
+
+  // Ảnh/ghi âm/tệp bằng chứng gắn thẳng vào từng khiếm khuyết
+  const mediaByDefectId = new Map<string, { photos: { id: string; url: string; title: string }[]; voiceNotes: { id: string; url: string; title: string }[]; files: { id: string; url: string; title: string }[] }>();
+  await Promise.all(
+    defects.map(async (d) => {
+      const urls = await Promise.all(d.documents.map((doc) => getSignedUrl(doc.fileUrl)));
+      const resolved = d.documents.map((doc, idx) => ({ id: doc.id, url: urls[idx] ?? "", title: doc.title, docType: doc.docType })).filter((x) => x.url);
+      mediaByDefectId.set(d.id, {
+        photos: resolved.filter((x) => x.docType === "SITE_PHOTO"),
+        voiceNotes: resolved.filter((x) => x.docType === "VOICE_NOTE"),
+        files: resolved.filter((x) => x.docType === "OTHER"),
+      });
+    }),
+  );
 
   const now = Date.now();
   const WARRANTY_WARN_DAYS = 30;
@@ -130,6 +145,11 @@ export default async function DefectsPage() {
                     <DefectActionChecklist
                       defectId={d.id}
                       actions={d.actions.map((a) => ({ id: a.id, label: a.label, isDone: a.isDone }))}
+                    />
+                    <DefectAttachments
+                      defectId={d.id}
+                      projectId={project.id}
+                      {...(mediaByDefectId.get(d.id) ?? { photos: [], voiceNotes: [], files: [] })}
                     />
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">

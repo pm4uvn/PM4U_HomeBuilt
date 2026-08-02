@@ -5,7 +5,7 @@ import { ModalButton } from "@/components/Modal";
 import { Button, Field, Input, Select } from "@/components/ui";
 import { fmtVND } from "@/lib/format";
 import { OWNER_SUPPLY_CATEGORY, PURCHASE_STATUS, OTHER_EXPENSE_CATEGORY, OTHER_EXPENSE_STATUS } from "@/lib/labels";
-import { createPurchase, updatePurchase, createOtherExpense, updateOtherExpense } from "./actions";
+import { createPurchase, updatePurchase, createOtherExpense, updateOtherExpense, deleteOtherExpense } from "./actions";
 
 const opts = (m: Record<string, string>) =>
   Object.entries(m).map(([v, l]) => (
@@ -185,26 +185,64 @@ export function CreateOtherExpenseForm({ projectId }: { projectId: string }) {
   );
 }
 
-export function UpdateOtherExpenseForm({
-  itemId,
-  currentStatus,
-  plannedCost,
-}: {
-  itemId: string;
-  currentStatus: string;
+export type OtherExpenseEditRow = {
+  id: string;
+  category: string;
+  categoryLabel: string | null;
+  title: string;
   plannedCost: number;
-}) {
+  actualCost: number | null;
+  expenseDate: string | null;
+  status: string;
+  note: string | null;
+};
+
+export function UpdateOtherExpenseForm({ item }: { item: OtherExpenseEditRow }) {
+  const [category, setCategory] = useState(item.category);
   return (
     <ModalButton label="Cập nhật" title="Cập nhật chi phí phát sinh" variant="default">
       {(close) => (
-        <form action={async (fd) => { await updateOtherExpense(itemId, fd); close(); }} className="space-y-3">
-          <Field label="Trạng thái">
-            <Select name="status" defaultValue={currentStatus}>{opts(OTHER_EXPENSE_STATUS)}</Select>
+        <form action={async (fd) => { await updateOtherExpense(item.id, fd); close(); }} className="space-y-3">
+          <Field label="Danh mục *">
+            <Select name="category" required value={category} onChange={(e) => setCategory(e.target.value)}>
+              {opts(OTHER_EXPENSE_CATEGORY)}
+            </Select>
           </Field>
-          <Field label="Chi phí thực tế (VND)">
-            <Input name="actualCost" inputMode="numeric" defaultValue={String(plannedCost)} />
-          </Field>
-          <div className="pt-2"><Button type="submit" variant="primary" className="w-full">Lưu</Button></div>
+          {category === "OTHER" && (
+            <Field label="Tên danh mục tự đặt">
+              <Input name="categoryLabel" defaultValue={item.categoryLabel ?? ""} placeholder="VD: Phí thuê máy phát điện" />
+            </Field>
+          )}
+          <Field label="Nội dung *"><Input name="title" required defaultValue={item.title} /></Field>
+          <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+            <Field label="Chi phí dự kiến (VND) *">
+              <Input name="plannedCost" required inputMode="numeric" defaultValue={String(item.plannedCost)} />
+            </Field>
+            <Field label="Ngày dự kiến/thực tế chi">
+              <Input name="expenseDate" type="date" defaultValue={item.expenseDate ? item.expenseDate.slice(0, 10) : ""} />
+            </Field>
+          </div>
+          <Field label="Ghi chú"><Input name="note" defaultValue={item.note ?? ""} /></Field>
+          <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+            <Field label="Trạng thái">
+              <Select name="status" defaultValue={item.status}>{opts(OTHER_EXPENSE_STATUS)}</Select>
+            </Field>
+            <Field label="Chi phí thực tế (VND)">
+              <Input name="actualCost" inputMode="numeric" defaultValue={item.actualCost != null ? String(item.actualCost) : ""} />
+            </Field>
+          </div>
+          <div className="pt-2 flex gap-2">
+            <Button type="submit" variant="primary" className="w-full">Lưu</Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                if (confirm(`Xóa chi phí "${item.title}"?`)) { deleteOtherExpense(item.id); close(); }
+              }}
+            >
+              Xóa
+            </Button>
+          </div>
         </form>
       )}
     </ModalButton>

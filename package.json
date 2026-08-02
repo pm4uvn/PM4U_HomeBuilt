@@ -4,9 +4,9 @@
   "private": true,
   "description": "SaaS quản lý xây dựng nhà phố/biệt thự cho Chủ Đầu Tư cá nhân (VN)",
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3001",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -p 3001",
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",

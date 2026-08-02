@@ -3,8 +3,13 @@
 import { useState, useTransition } from "react";
 import { ModalButton } from "@/components/Modal";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
+import { EntityPhotos, EntityFiles, type AttachmentMedia } from "@/components/Attachments";
+import { VoiceNotes } from "../schedule/forms";
 import { ISSUE_CATEGORY, ISSUE_SEVERITY, ISSUE_STATUS, RISK_CATEGORY } from "@/lib/labels";
-import { createIssue, updateIssue, deleteIssue, updateIssueStatus, addIssueAction, toggleIssueAction, deleteIssueAction } from "./actions";
+import {
+  createIssue, updateIssue, deleteIssue, updateIssueStatus, addIssueAction, toggleIssueAction, deleteIssueAction,
+  uploadIssuePhotos, uploadIssueVoiceNote, uploadIssueFile, deleteIssueDoc,
+} from "./actions";
 
 const opts = (m: Record<string, string>) =>
   Object.entries(m).map(([v, l]) => (
@@ -228,6 +233,44 @@ export function IssueActionChecklist({ issueId, actions }: { issueId: string; ac
         >
           + Thêm hành động xử lý
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Ảnh/ghi âm/tệp bằng chứng gắn thẳng vào 1 vấn đề (issue) — thu gọn mặc định, bấm mới xổ ra */
+export function IssueAttachments({
+  issueId,
+  projectId,
+  photos,
+  voiceNotes,
+  files,
+}: {
+  issueId: string;
+  projectId: string;
+  photos: AttachmentMedia[];
+  voiceNotes: AttachmentMedia[];
+  files: AttachmentMedia[];
+}) {
+  const [show, setShow] = useState(false);
+  const count = photos.length + voiceNotes.length + files.length;
+
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        className="text-[11px] text-ink-2 hover:text-brand whitespace-nowrap"
+        title="Ảnh, ghi âm & tệp bằng chứng"
+      >
+        📷🎙️{count > 0 ? ` ${count}` : ""}
+      </button>
+      {show && (
+        <div className="mt-1 flex flex-wrap gap-3 items-start">
+          <EntityPhotos entityId={issueId} projectId={projectId} photos={photos} uploadAction={uploadIssuePhotos} onDelete={deleteIssueDoc} />
+          <VoiceNotes entityId={issueId} projectId={projectId} notes={voiceNotes} uploadAction={uploadIssueVoiceNote} onDelete={deleteIssueDoc} />
+          <EntityFiles entityId={issueId} projectId={projectId} files={files} uploadAction={uploadIssueFile} onDelete={deleteIssueDoc} />
+        </div>
       )}
     </div>
   );

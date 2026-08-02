@@ -68,8 +68,8 @@ export default async function SchedulePage() {
     list.push(predName);
     dependsOnBysuccessor.set(dep.successorId, list);
   }
-  // Ảnh công trường + ghi âm giọng nói (docType SITE_PHOTO/VOICE_NOTE) gắn vào công việc WBS/mốc —
-  // tạo signed URL (bucket private) cho mọi file đang có, tách riêng 2 map theo loại.
+  // Ảnh công trường + ghi âm giọng nói + tệp tài liệu (docType SITE_PHOTO/VOICE_NOTE/OTHER) gắn vào
+  // công việc WBS/mốc — tạo signed URL (bucket private) cho mọi file đang có, tách riêng theo loại.
   type DocRef = { id: string; docType: string; fileUrl: string; title: string };
   async function resolveDocs(docs: DocRef[]) {
     const urls = await Promise.all(docs.map((doc) => getSignedUrl(doc.fileUrl)));
@@ -77,18 +77,21 @@ export default async function SchedulePage() {
     return {
       photos: resolved.filter((d) => d.docType === "SITE_PHOTO"),
       voiceNotes: resolved.filter((d) => d.docType === "VOICE_NOTE"),
+      files: resolved.filter((d) => d.docType === "OTHER"),
     };
   }
 
   const photosByTaskId = new Map<string, { id: string; url: string; title: string }[]>();
   const voiceNotesByTaskId = new Map<string, { id: string; url: string; title: string }[]>();
+  const filesByTaskId = new Map<string, { id: string; url: string; title: string }[]>();
   await Promise.all(
     phases.flatMap((p) =>
       p.milestones.flatMap((m) =>
         m.tasks.map(async (t) => {
-          const { photos, voiceNotes } = await resolveDocs(t.documents);
+          const { photos, voiceNotes, files } = await resolveDocs(t.documents);
           photosByTaskId.set(t.id, photos);
           voiceNotesByTaskId.set(t.id, voiceNotes);
+          filesByTaskId.set(t.id, files);
         }),
       ),
     ),
@@ -107,16 +110,18 @@ export default async function SchedulePage() {
     ),
   );
 
-  // Ảnh/ghi âm bằng chứng gắn vào từng mục checklist nghiệm thu
+  // Ảnh/ghi âm/tệp bằng chứng gắn vào từng mục checklist nghiệm thu
   const photosByChecklistItemId = new Map<string, { id: string; url: string; title: string }[]>();
   const voiceNotesByChecklistItemId = new Map<string, { id: string; url: string; title: string }[]>();
+  const filesByChecklistItemId = new Map<string, { id: string; url: string; title: string }[]>();
   await Promise.all(
     phases.flatMap((p) =>
       p.milestones.flatMap((m) =>
         m.checklistItems.map(async (c) => {
-          const { photos, voiceNotes } = await resolveDocs(c.documents);
+          const { photos, voiceNotes, files } = await resolveDocs(c.documents);
           photosByChecklistItemId.set(c.id, photos);
           voiceNotesByChecklistItemId.set(c.id, voiceNotes);
+          filesByChecklistItemId.set(c.id, files);
         }),
       ),
     ),
@@ -241,6 +246,7 @@ export default async function SchedulePage() {
                         isChecked: c.isChecked,
                         photos: photosByChecklistItemId.get(c.id) ?? [],
                         voiceNotes: voiceNotesByChecklistItemId.get(c.id) ?? [],
+                        files: filesByChecklistItemId.get(c.id) ?? [],
                       })),
                       photos: photosByMilestoneId.get(m.id) ?? [],
                       voiceNotes: voiceNotesByMilestoneId.get(m.id) ?? [],
@@ -249,6 +255,7 @@ export default async function SchedulePage() {
                         dueDate: toIso(t.dueDate), percentComplete: t.percentComplete,
                         photos: photosByTaskId.get(t.id) ?? [],
                         voiceNotes: voiceNotesByTaskId.get(t.id) ?? [],
+                        files: filesByTaskId.get(t.id) ?? [],
                       })),
                     })),
                   }}

@@ -49,7 +49,7 @@ export default async function DailyLogPage() {
             vatTuDuAn: { select: { vatTu: { select: { tenVatTu: true } } } },
             document: { select: { title: true } },
             contract: { select: { code: true, title: true, vendor: { select: { name: true } } } },
-            photos: { where: { docType: { in: ["SITE_PHOTO", "VOICE_NOTE"] } }, orderBy: { uploadedAt: "asc" } },
+            photos: { where: { docType: { in: ["SITE_PHOTO", "VOICE_NOTE", "OTHER"] } }, orderBy: { uploadedAt: "asc" } },
           },
         },
         documents: { where: { docType: { in: ["SITE_PHOTO", "VOICE_NOTE"] } }, orderBy: { uploadedAt: "asc" } },
@@ -63,7 +63,9 @@ export default async function DailyLogPage() {
         })
       : Promise.resolve([]),
     prisma.document.findMany({
-      where: { projectId: project.id },
+      // Chỉ liệt kê hồ sơ tài liệu thật (hợp đồng, bản vẽ, biên bản, tệp...) — loại trừ ảnh hiện trường/ghi
+      // âm (SITE_PHOTO/VOICE_NOTE) vì đó là bằng chứng thi công gắn thẳng vào từng việc, không phải "hồ sơ"
+      where: { projectId: project.id, docType: { notIn: ["SITE_PHOTO", "VOICE_NOTE"] } },
       orderBy: { uploadedAt: "desc" },
       select: { id: true, title: true, docType: true },
     }),
@@ -113,6 +115,7 @@ export default async function DailyLogPage() {
   // Tương tự nhưng theo từng việc riêng lẻ (DailyLogItem) — ảnh/ghi âm chụp muộn hơn ngày ghi nhật ký vẫn gắn đúng việc
   const photosByItem = new Map<string, { id: string; url: string; title: string }[]>();
   const voiceNotesByItem = new Map<string, { id: string; url: string; title: string }[]>();
+  const filesByItem = new Map<string, { id: string; url: string; title: string }[]>();
   await Promise.all(
     dailyLogs.flatMap((d) =>
       d.items.map(async (it) => {
@@ -120,6 +123,7 @@ export default async function DailyLogPage() {
         const resolved = it.photos.map((doc, i) => ({ id: doc.id, url: urls[i] ?? "", title: doc.title, docType: doc.docType })).filter((p) => p.url);
         photosByItem.set(it.id, resolved.filter((p) => p.docType === "SITE_PHOTO"));
         voiceNotesByItem.set(it.id, resolved.filter((p) => p.docType === "VOICE_NOTE"));
+        filesByItem.set(it.id, resolved.filter((p) => p.docType === "OTHER"));
       }),
     ),
   );
@@ -128,14 +132,16 @@ export default async function DailyLogPage() {
   const allItemIds = dailyLogs.flatMap((d) => d.items.map((it) => it.id));
   const [commentRows, reactionRows] = allItemIds.length
     ? await Promise.all([
-        prisma.todoComment.findMany({ where: { source: "DAILY_LOG", entityId: { in: allItemIds } }, orderBy: { createdAt: "asc" } }),
+        prisma.todoComment.findMany({ where: { source: "DAILY_LOG", entityId: { in: allItemIds } }, orderBy: { createdAt: "asc" }, include: { documents: true } }),
         prisma.todoReaction.findMany({ where: { source: "DAILY_LOG", entityId: { in: allItemIds } } }),
       ])
     : [[], []];
-  const commentsByItem = new Map<string, { id: string; authorEmail: string; body: string; createdAt: string }[]>();
+  const commentsByItem = new Map<string, { id: string; authorEmail: string; body: string; createdAt: string; photos: { id: string; url: string; title: string }[] }[]>();
   for (const c of commentRows) {
     const arr = commentsByItem.get(c.entityId) ?? [];
-    arr.push({ id: c.id, authorEmail: c.authorEmail, body: c.body, createdAt: c.createdAt.toISOString() });
+    const urls = await Promise.all(c.documents.map((doc) => getSignedUrl(doc.fileUrl)));
+    const photos = c.documents.map((doc, i) => ({ id: doc.id, url: urls[i] ?? "", title: doc.title })).filter((p) => p.url);
+    arr.push({ id: c.id, authorEmail: c.authorEmail, body: c.body, createdAt: c.createdAt.toISOString(), photos });
     commentsByItem.set(c.entityId, arr);
   }
   const reactionsByItem = new Map<string, Map<string, { count: number; reactedByMe: boolean }>>();
@@ -211,6 +217,7 @@ export default async function DailyLogPage() {
                           reactions: [...(reactionsByItem.get(it.id) ?? new Map()).entries()].map(([emoji, g]) => ({ emoji, ...g })),
                           photos: photosByItem.get(it.id) ?? [],
                           voiceNotes: voiceNotesByItem.get(it.id) ?? [],
+                          files: filesByItem.get(it.id) ?? [],
                         }))}
                         dayMilestoneNames={d.milestones.map((m) => m.name)}
                         dayVatTuNames={d.vatTuDuAn.map((v) => v.vatTu.tenVatTu)}

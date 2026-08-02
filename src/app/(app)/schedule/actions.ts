@@ -14,6 +14,7 @@ import {
 import { getChecklistForMilestoneName } from "@/lib/milestone-checklists";
 import { getTasksForMilestoneName } from "@/lib/milestone-tasks";
 import { uploadToStorage, removeFromStorage } from "@/lib/storage";
+import { uploadEntityFiles, deleteEntityFile } from "@/lib/documents";
 import { todayVN } from "@/lib/format";
 import type { PhaseType, InspectionMethod, InspectionResult, Weather, Prisma, TodoCommentSource } from "@prisma/client";
 
@@ -789,16 +790,36 @@ export async function addDailyLogItemQuick(projectId: string, label: string) {
 export async function addTodoComment(source: TodoCommentSource, entityId: string, body: string) {
   const user = await requireUser();
   const text = body.trim();
-  if (!text) return;
-  await prisma.todoComment.create({
+  if (!text) return null;
+  const comment = await prisma.todoComment.create({
     data: { source, entityId, authorEmail: user.email ?? "unknown", body: text },
   });
   revalidate();
+  return comment.id;
 }
 
 export async function deleteTodoComment(commentId: string) {
   await requireUser();
   await prisma.todoComment.delete({ where: { id: commentId } });
+  revalidate();
+}
+
+/** Ảnh minh họa gắn theo đúng 1 bình luận — phân biệt ảnh của từng bình luận khác nhau trên cùng 1 việc */
+export async function uploadTodoCommentPhotos(
+  commentId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ todoCommentId: commentId }, projectId, "SITE_PHOTO", fd, "Chưa chọn ảnh nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+export async function deleteTodoCommentPhoto(id: string) {
+  await requireUser();
+  await deleteEntityFile(id);
   revalidate();
 }
 
@@ -1177,6 +1198,45 @@ export async function uploadMilestoneVoiceNote(
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Lỗi không xác định" };
   }
+}
+
+/** Tải tệp tài liệu bất kỳ (PDF/Word/Excel...) lên gắn vào 1 việc cụ thể trong nhật ký — không giới hạn định dạng như ảnh */
+export async function uploadDailyLogItemFile(
+  itemId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ dailyLogItemId: itemId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Tải tệp tài liệu bất kỳ lên gắn vào 1 công việc WBS */
+export async function uploadMilestoneTaskFile(
+  taskId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ milestoneTaskId: taskId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Tải tệp tài liệu bất kỳ lên gắn vào 1 mục checklist nghiệm thu */
+export async function uploadMilestoneChecklistItemFile(
+  itemId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ milestoneChecklistItemId: itemId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
 }
 
 export async function uploadMilestoneTaskVoiceNote(

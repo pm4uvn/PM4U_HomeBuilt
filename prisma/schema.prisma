@@ -774,6 +774,7 @@ model TodoComment {
   authorEmail String
   body        String
   createdAt   DateTime          @default(now())
+  documents   Document[] // ảnh minh họa gắn theo đúng bình luận này, phân biệt với ảnh gắn thẳng vào cả việc
 
   @@index([source, entityId])
 }
@@ -856,6 +857,7 @@ model RiskMitigationAction {
   isDone    Boolean   @default(false)
   doneAt    DateTime?
   sortOrder Int       @default(0)
+  documents Document[] // ảnh/ghi âm/tệp bằng chứng gắn trực tiếp với hoạt động giảm thiểu này
 }
 
 /**
@@ -882,6 +884,7 @@ model IssueLog {
   relatedRiskId String?
   relatedRisk   RiskLog?      @relation(fields: [relatedRiskId], references: [id])
   actions       IssueActionItem[]
+  documents     Document[] // ảnh/ghi âm/tệp bằng chứng gắn trực tiếp với vấn đề này
   createdAt     DateTime      @default(now())
 }
 
@@ -1136,6 +1139,12 @@ model Document {
   milestone          Milestone? @relation(fields: [milestoneId], references: [id])
   milestoneChecklistItemId String?
   milestoneChecklistItem   MilestoneChecklistItem? @relation(fields: [milestoneChecklistItemId], references: [id])
+  riskMitigationActionId   String?
+  riskMitigationAction     RiskMitigationAction? @relation(fields: [riskMitigationActionId], references: [id])
+  issueLogId               String?
+  issueLog                 IssueLog? @relation(fields: [issueLogId], references: [id])
+  todoCommentId            String?
+  todoComment              TodoComment? @relation(fields: [todoCommentId], references: [id])
   dailyLogItems      DailyLogItem[] @relation("DailyLogItemLinkedDoc") // các việc trong nhật ký gắn trực tiếp với hồ sơ này
   dailyLogItemId     String? // ảnh/ghi âm hiện trường gắn thẳng vào 1 việc cụ thể trong nhật ký (khác dailyLogId — theo từng việc, không chỉ theo ngày)
   dailyLogItem       DailyLogItem? @relation("DailyLogItemPhotos", fields: [dailyLogItemId], references: [id])

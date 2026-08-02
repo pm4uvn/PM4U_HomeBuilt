@@ -2,11 +2,12 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
 import { getPicOptions } from "@/services/pic.service";
+import { getSignedUrl } from "@/lib/storage";
 import { Card, Tag, EmptyState } from "@/components/ui";
 import { fmtVND, fmtDate } from "@/lib/format";
 import { ISSUE_CATEGORY, ISSUE_SEVERITY, ISSUE_STATUS } from "@/lib/labels";
 import { ALL_RISK_TEMPLATES } from "@/lib/risk-templates";
-import { CreateIssueForm, EditIssueForm, DeleteIssueButton, IssueStatusSelect, IssueActionChecklist } from "./forms";
+import { CreateIssueForm, EditIssueForm, DeleteIssueButton, IssueStatusSelect, IssueActionChecklist, IssueAttachments } from "./forms";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +32,7 @@ export default async function IssuesPage() {
   const [issues, risks] = await Promise.all([
     prisma.issueLog.findMany({
       where: { projectId: project.id },
-      include: { actions: { orderBy: { sortOrder: "asc" } }, relatedRisk: { select: { title: true } } },
+      include: { actions: { orderBy: { sortOrder: "asc" } }, relatedRisk: { select: { title: true } }, documents: true },
       orderBy: [{ status: "asc" }, { priority: "desc" }, { raisedDate: "desc" }],
     }),
     prisma.riskLog.findMany({
@@ -42,6 +43,20 @@ export default async function IssuesPage() {
   ]);
 
   const picOptions = await getPicOptions(project.id, issues.map((i) => i.owner));
+
+  // Ảnh/ghi âm/tệp bằng chứng gắn thẳng vào từng vấn đề
+  const mediaByIssueId = new Map<string, { photos: { id: string; url: string; title: string }[]; voiceNotes: { id: string; url: string; title: string }[]; files: { id: string; url: string; title: string }[] }>();
+  await Promise.all(
+    issues.map(async (i) => {
+      const urls = await Promise.all(i.documents.map((doc) => getSignedUrl(doc.fileUrl)));
+      const resolved = i.documents.map((doc, idx) => ({ id: doc.id, url: urls[idx] ?? "", title: doc.title, docType: doc.docType })).filter((d) => d.url);
+      mediaByIssueId.set(i.id, {
+        photos: resolved.filter((d) => d.docType === "SITE_PHOTO"),
+        voiceNotes: resolved.filter((d) => d.docType === "VOICE_NOTE"),
+        files: resolved.filter((d) => d.docType === "OTHER"),
+      });
+    }),
+  );
 
   // Mẫu rủi ro chưa được thêm vào sổ — vẫn cho chọn để liên kết, chọn xong tự tạo RiskLog thật (xem createIssue/updateIssue)
   const existingRiskTitles = new Set(risks.map((r) => r.title));
@@ -124,6 +139,11 @@ export default async function IssuesPage() {
                     <IssueActionChecklist
                       issueId={i.id}
                       actions={i.actions.map((a) => ({ id: a.id, label: a.label, isDone: a.isDone }))}
+                    />
+                    <IssueAttachments
+                      issueId={i.id}
+                      projectId={project.id}
+                      {...(mediaByIssueId.get(i.id) ?? { photos: [], voiceNotes: [], files: [] })}
                     />
                   </div>
                   <div className="flex flex-col items-end gap-1.5 shrink-0">

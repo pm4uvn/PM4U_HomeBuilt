@@ -3,10 +3,13 @@
 import { useState, useTransition } from "react";
 import { ModalButton } from "@/components/Modal";
 import { Button, Field, Input, Select, Textarea } from "@/components/ui";
+import { EntityPhotos, EntityFiles, type AttachmentMedia } from "@/components/Attachments";
+import { VoiceNotes } from "../schedule/forms";
 import { DEFECT_CATEGORY, DEFECT_SEVERITY, DEFECT_STATUS } from "@/lib/labels";
 import {
   createDefect, updateDefect, deleteDefect, updateDefectStatus,
   addDefectAction, toggleDefectAction, deleteDefectAction,
+  uploadDefectPhotos, uploadDefectVoiceNote, uploadDefectFile, deleteDefectDoc,
 } from "./actions";
 
 const opts = (m: Record<string, string>) =>
@@ -216,6 +219,44 @@ export function DefectActionChecklist({ defectId, actions }: { defectId: string;
         >
           + Thêm hành động xử lý
         </button>
+      )}
+    </div>
+  );
+}
+
+/** Ảnh/ghi âm/tệp bằng chứng gắn thẳng vào 1 khiếm khuyết — thu gọn mặc định, bấm mới xổ ra */
+export function DefectAttachments({
+  defectId,
+  projectId,
+  photos,
+  voiceNotes,
+  files,
+}: {
+  defectId: string;
+  projectId: string;
+  photos: AttachmentMedia[];
+  voiceNotes: AttachmentMedia[];
+  files: AttachmentMedia[];
+}) {
+  const [show, setShow] = useState(false);
+  const count = photos.length + voiceNotes.length + files.length;
+
+  return (
+    <div className="mt-1">
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        className="text-[11px] text-ink-2 hover:text-brand whitespace-nowrap"
+        title="Ảnh, ghi âm & tệp bằng chứng"
+      >
+        📷🎙️{count > 0 ? ` ${count}` : ""}
+      </button>
+      {show && (
+        <div className="mt-1 flex flex-wrap gap-3 items-start">
+          <EntityPhotos entityId={defectId} projectId={projectId} photos={photos} uploadAction={uploadDefectPhotos} onDelete={deleteDefectDoc} />
+          <VoiceNotes entityId={defectId} projectId={projectId} notes={voiceNotes} uploadAction={uploadDefectVoiceNote} onDelete={deleteDefectDoc} />
+          <EntityFiles entityId={defectId} projectId={projectId} files={files} uploadAction={uploadDefectFile} onDelete={deleteDefectDoc} />
+        </div>
       )}
     </div>
   );

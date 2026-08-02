@@ -8,6 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { ALL_RISK_TEMPLATES } from "@/lib/risk-templates";
 import { logAudit } from "@/lib/audit";
 import { ISSUE_STATUS } from "@/lib/labels";
+import { uploadEntityFiles, deleteEntityFile, type UploadPhotosState } from "@/lib/documents";
 import type { IssueCategory, IssueSeverity, IssueStatus } from "@prisma/client";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -100,6 +101,52 @@ export async function updateIssue(issueId: string, fd: FormData) {
 export async function deleteIssue(issueId: string) {
   await requireUser();
   await prisma.issueLog.delete({ where: { id: issueId } });
+  revalidate();
+}
+
+/** Ảnh hiện trường bằng chứng gắn vào 1 vấn đề (issue) */
+export async function uploadIssuePhotos(
+  issueId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ issueLogId: issueId }, projectId, "SITE_PHOTO", fd, "Chưa chọn ảnh nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Ghi âm giọng nói gắn vào 1 vấn đề (issue) */
+export async function uploadIssueVoiceNote(
+  issueId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ issueLogId: issueId }, projectId, "VOICE_NOTE", fd, "Chưa có bản ghi âm nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Tệp tài liệu bất kỳ gắn vào 1 vấn đề (issue) */
+export async function uploadIssueFile(
+  issueId: string,
+  projectId: string,
+  _prev: UploadPhotosState,
+  fd: FormData,
+): Promise<UploadPhotosState> {
+  await requireUser();
+  const res = await uploadEntityFiles({ issueLogId: issueId }, projectId, "OTHER", fd, "Chưa chọn tệp nào");
+  if (res.ok) revalidate();
+  return res;
+}
+
+/** Xóa 1 ảnh/ghi âm/tệp đã gắn vào issue (dùng chung cho cả 3 loại) */
+export async function deleteIssueDoc(id: string) {
+  await requireUser();
+  await deleteEntityFile(id);
   revalidate();
 }
 

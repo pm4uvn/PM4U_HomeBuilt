@@ -11,7 +11,7 @@ import { getSignedUrl } from "@/lib/storage";
 export type TodoSource = "DAILY_LOG" | "MILESTONE_TASK" | "MILESTONE_CHECKLIST" | "RISK_MITIGATION" | "ISSUE" | "DEFECT";
 
 export type TodoMedia = { id: string; url: string; title: string };
-export type TodoComment = { id: string; authorEmail: string; body: string; createdAt: string };
+export type TodoComment = { id: string; authorEmail: string; body: string; createdAt: string; photos: TodoMedia[] };
 export type TodoReaction = { emoji: string; count: number; reactedByMe: boolean };
 
 export type TodoItem = {
@@ -32,12 +32,13 @@ export type TodoItem = {
   // nhất gắn trực tiếp với 1 giai đoạn thi công cụ thể), dùng để sắp WBS theo đúng trình tự I → II → III...
   phaseOrder: number | null;
   // Mọi nguồn đều có bình luận/cảm xúc chung (bảng TodoComment/TodoReaction, polymorphic theo
-  // source+id). Riêng ảnh/ghi âm chỉ DAILY_LOG, MILESTONE_TASK, MILESTONE_CHECKLIST có (gắn ở cấp
-  // DailyLogItem/MilestoneTask/MilestoneChecklistItem).
+  // source+id) và ảnh/ghi âm/tệp bằng chứng (gắn ở cấp thực thể cụ thể của từng nguồn — DailyLogItem/
+  // MilestoneTask/MilestoneChecklistItem/RiskMitigationAction/IssueLog/DefectLog).
   comments?: TodoComment[];
   reactions?: TodoReaction[];
   photos?: TodoMedia[];
   voiceNotes?: TodoMedia[];
+  files?: TodoMedia[];
 };
 
 export async function getTodoItems(projectId: string, myEmail = ""): Promise<TodoItem[]> {
@@ -46,7 +47,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       where: { dailyLog: { projectId } },
       include: {
         dailyLog: { select: { logDate: true } },
-        photos: { where: { docType: { in: ["SITE_PHOTO", "VOICE_NOTE"] } }, orderBy: { uploadedAt: "asc" } },
+        photos: { where: { docType: { in: ["SITE_PHOTO", "VOICE_NOTE", "OTHER"] } }, orderBy: { uploadedAt: "asc" } },
       },
       orderBy: { dueDate: "asc" },
     }),
@@ -60,15 +61,17 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
     }),
     prisma.riskMitigationAction.findMany({
       where: { risk: { projectId } },
-      include: { risk: { select: { title: true, severity: true } } },
+      include: { risk: { select: { title: true, severity: true } }, documents: true },
     }),
     prisma.issueLog.findMany({
       where: { projectId },
       orderBy: { dueDate: "asc" },
+      include: { documents: true },
     }),
     prisma.defectLog.findMany({
       where: { projectId },
       orderBy: { dueDate: "asc" },
+      include: { documents: true },
     }),
   ]);
 
@@ -103,6 +106,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       phaseOrder: null,
       photos: resolvedDocs.filter((d) => d.docType === "SITE_PHOTO"),
       voiceNotes: resolvedDocs.filter((d) => d.docType === "VOICE_NOTE"),
+      files: resolvedDocs.filter((d) => d.docType === "OTHER"),
     });
   }
 
@@ -127,6 +131,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       phaseOrder: t.milestone.phase.sortOrder,
       photos: resolvedDocs.filter((d) => d.docType === "SITE_PHOTO"),
       voiceNotes: resolvedDocs.filter((d) => d.docType === "VOICE_NOTE"),
+      files: resolvedDocs.filter((d) => d.docType === "OTHER"),
     });
   }
 
@@ -150,7 +155,19 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       phaseOrder: c.milestone.phase.sortOrder,
       photos: resolvedDocs.filter((d) => d.docType === "SITE_PHOTO"),
       voiceNotes: resolvedDocs.filter((d) => d.docType === "VOICE_NOTE"),
+      files: resolvedDocs.filter((d) => d.docType === "OTHER"),
     });
+  }
+
+  /** Tạo signed URL cho danh sách Document, tách sẵn theo 3 loại — dùng chung cho Risk/Issue/Defect */
+  async function resolveMedia(docs: { id: string; docType: string; fileUrl: string; title: string }[]) {
+    const urls = await Promise.all(docs.map((doc) => getSignedUrl(doc.fileUrl)));
+    const resolved = docs.map((doc, i) => ({ id: doc.id, url: urls[i] ?? "", title: doc.title, docType: doc.docType })).filter((d) => d.url);
+    return {
+      photos: resolved.filter((d) => d.docType === "SITE_PHOTO"),
+      voiceNotes: resolved.filter((d) => d.docType === "VOICE_NOTE"),
+      files: resolved.filter((d) => d.docType === "OTHER"),
+    };
   }
 
   for (const m of mitigationActions) {
@@ -169,6 +186,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       href: "/risks",
       projectId,
       phaseOrder: null,
+      ...(await resolveMedia(m.documents)),
     });
   }
 
@@ -189,6 +207,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       href: "/issues",
       projectId,
       phaseOrder: null,
+      ...(await resolveMedia(i.documents)),
     });
   }
 
@@ -209,6 +228,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
       href: "/defects",
       projectId,
       phaseOrder: null,
+      ...(await resolveMedia(d.documents)),
     });
   }
 
@@ -223,7 +243,7 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
   const sourceFilters = [...idsBySource.entries()].map(([source, ids]) => ({ source, entityId: { in: ids } }));
   const [commentRows, reactionRows] = sourceFilters.length
     ? await Promise.all([
-        prisma.todoComment.findMany({ where: { OR: sourceFilters }, orderBy: { createdAt: "asc" } }),
+        prisma.todoComment.findMany({ where: { OR: sourceFilters }, orderBy: { createdAt: "asc" }, include: { documents: true } }),
         prisma.todoReaction.findMany({ where: { OR: sourceFilters } }),
       ])
     : [[], []];
@@ -232,7 +252,9 @@ export async function getTodoItems(projectId: string, myEmail = ""): Promise<Tod
   for (const c of commentRows) {
     const key = `${c.source}:${c.entityId}`;
     const arr = commentsByKey.get(key) ?? [];
-    arr.push({ id: c.id, authorEmail: c.authorEmail, body: c.body, createdAt: c.createdAt.toISOString() });
+    const urls = await Promise.all(c.documents.map((doc) => getSignedUrl(doc.fileUrl)));
+    const photos = c.documents.map((doc, i) => ({ id: doc.id, url: urls[i] ?? "", title: doc.title })).filter((d) => d.url);
+    arr.push({ id: c.id, authorEmail: c.authorEmail, body: c.body, createdAt: c.createdAt.toISOString(), photos });
     commentsByKey.set(key, arr);
   }
   const reactionsByKey = new Map<string, Map<string, { count: number; reactedByMe: boolean }>>();

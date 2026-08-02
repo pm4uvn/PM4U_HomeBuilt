@@ -115,6 +115,11 @@ export default async function ContractsPage() {
                     status: s.status,
                     paidAmount: s.paidAmount ? Number(s.paidAmount) : null,
                   }));
+                // Giá trị hiển thị = tổng các đợt thanh toán (nhất quán với trang chi tiết hợp đồng) —
+                // chỉ dùng công thức phẳng value*(1+VAT) khi CHƯA có đợt thanh toán nào.
+                const stagePercentTotal = c.paymentStages.reduce((s, st) => s + Number(st.percent), 0);
+                const valueFromStages = stages.reduce((s, st) => s + st.gross, 0);
+                const displayValue = stages.length > 0 ? valueFromStages : valueWithVat;
                 return (
                   <ContractRow
                     key={c.id}
@@ -128,7 +133,8 @@ export default async function ContractsPage() {
                       contractValue: Number(c.contractValue),
                       vatRate: Number(c.vatRate),
                       retentionPct: Number(c.retentionPct),
-                      valueWithVat,
+                      valueWithVat: displayValue,
+                      stagePercentTotal: stages.length > 0 ? stagePercentTotal : null,
                       totalPaid,
                       paidStagesCount: c.paymentStages.filter((s) => s.status === "PAID").length,
                       totalStagesCount: c.paymentStages.length,
