@@ -28,7 +28,7 @@ export type CatalogItemForForm = {
   donGiaThamKhao: number | null;
 };
 
-export type NccOption = { id: string; tenNhaCungCap: string };
+export type NccOption = { id: string; tenNhaCungCap: string; maNhaCungCap?: string };
 
 export type MilestoneOption = {
   id: string;

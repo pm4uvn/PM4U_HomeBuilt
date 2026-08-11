@@ -11,6 +11,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const THIET_THACH_SUPPLIER_CODE = "NCC_THIET_THACH";
+const THIET_THACH_QUOTE_TOTAL = 710_600_000;
+
 export default async function MaterialsPage() {
   await requireUser();
 
@@ -61,7 +64,7 @@ export default async function MaterialsPage() {
     })),
   );
 
-  const rows: VatTuDuAnRow[] = vatTuDuAnList.map((r) => ({
+  const allRows: VatTuDuAnRow[] = vatTuDuAnList.map((r) => ({
     id: r.id.toString(),
     maVatTu: r.vatTu.maVatTu,
     tenVatTu: r.vatTu.tenVatTu,
@@ -93,12 +96,21 @@ export default async function MaterialsPage() {
     ngayCanGiaoHang: r.ngayCanGiaoHang?.toISOString() ?? null,
     ngayCanThiCong: r.ngayCanThiCong?.toISOString() ?? null,
     ghiChu: r.ghiChu,
-    nhaCungCap: r.nhaCungCap ? { id: r.nhaCungCap.id.toString(), tenNhaCungCap: r.nhaCungCap.tenNhaCungCap } : null,
+    nhaCungCap: r.nhaCungCap
+      ? {
+          id: r.nhaCungCap.id.toString(),
+          maNhaCungCap: r.nhaCungCap.maNhaCungCap,
+          tenNhaCungCap: r.nhaCungCap.tenNhaCungCap,
+        }
+      : null,
     milestone: r.milestone
       ? { id: r.milestone.id, name: r.milestone.name, plannedDate: r.milestone.plannedDate?.toISOString() ?? null }
       : null,
     congViec: r.congViec.map((c) => ({ id: c.id.toString(), tenCongViec: c.tenCongViec, trangThai: c.trangThai })),
   }));
+  const thietThachRows = allRows.filter((r) => r.nhaCungCap?.maNhaCungCap === THIET_THACH_SUPPLIER_CODE);
+  const rows = thietThachRows.length > 0 ? thietThachRows : allRows;
+  const legacyRows = thietThachRows.length > 0 ? allRows.filter((r) => r.nhaCungCap?.maNhaCungCap !== THIET_THACH_SUPPLIER_CODE) : [];
 
   const catalog: CatalogItemForForm[] = catalogList.map((v) => ({
     id: v.id.toString(),
@@ -109,9 +121,15 @@ export default async function MaterialsPage() {
     donGiaThamKhao: v.donGiaThamKhao ? Number(v.donGiaThamKhao) : null,
   }));
 
-  const nccOptions: NccOption[] = nccList.map((n) => ({ id: n.id.toString(), tenNhaCungCap: n.tenNhaCungCap }));
+  const nccOptions: NccOption[] = nccList.map((n) => ({
+    id: n.id.toString(),
+    maNhaCungCap: n.maNhaCungCap,
+    tenNhaCungCap: n.tenNhaCungCap,
+  }));
 
-  const tongDuKien = rows.reduce((s, r) => s + (r.thanhTienDuKien ?? 0), 0);
+  const tongDaPhanBo = rows.reduce((s, r) => s + (r.thanhTienDuKien ?? 0), 0);
+  const tongDuKien = thietThachRows.length > 0 ? THIET_THACH_QUOTE_TOTAL : tongDaPhanBo;
+  const chuaPhanBo = Math.max(0, tongDuKien - tongDaPhanBo);
   const tongChot = rows.reduce((s, r) => s + (r.thanhTienChot ?? 0), 0);
 
   // Phát sinh: chỉ so sánh dự kiến vs chốt của CÙNG các vật tư đã chốt giá — so cả tổng dự kiến
@@ -168,6 +186,13 @@ export default async function MaterialsPage() {
       <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
         <Card title="Tổng dự kiến">
           <p className="text-lg font-bold money">{fmtVND(tongDuKien)}</p>
+          {thietThachRows.length > 0 && (
+            <p className="text-xs text-muted mt-1">
+              Báo giá Thiết Thạch · đã phân bổ {fmtVND(tongDaPhanBo)}
+              {chuaPhanBo > 0 ? ` · chưa phân bổ ${fmtVND(chuaPhanBo)}` : ""}
+              {legacyRows.length > 0 ? ` · ẩn ${legacyRows.length} dòng Cát Nghi cũ` : ""}
+            </p>
+          )}
         </Card>
         <Card title="Tổng đã chốt">
           <p className="text-lg font-bold money">{fmtVND(tongChot)}</p>
