@@ -66,6 +66,7 @@ export async function updateOtherExpense(itemId: string, fd: FormData) {
   await requireUser();
   const status = str(fd, "status") as OtherExpenseStatus;
   const category = str(fd, "category") as OtherExpenseCategory;
+  const paidFromAccountId = str(fd, "paidFromAccountId") || null;
   await prisma.otherExpense.update({
     where: { id: itemId },
     data: {
@@ -79,6 +80,11 @@ export async function updateOtherExpense(itemId: string, fd: FormData) {
       actualCost: numOrNull(fd, "actualCost"),
     },
   });
+  await prisma.$executeRaw`
+    UPDATE "OtherExpense"
+    SET "paidFromAccountId" = ${paidFromAccountId}
+    WHERE "id" = ${itemId}
+  `;
   revalidatePath("/cashflow");
   revalidatePath("/");
 }

@@ -24,7 +24,7 @@ export default async function CashflowPage() {
     return <Card><EmptyState title="Chưa có dự án" sub="Tạo dự án ở trang Hợp đồng trước" /></Card>;
   }
 
-  const [budget, stages, purchases, forecast, vatTuDuAnList, thietBiDuAnList, otherExpenses] = await Promise.all([
+  const [budget, stages, purchases, forecast, vatTuDuAnList, thietBiDuAnList, otherExpenses, bankAccounts] = await Promise.all([
     getBudgetSummary(project.id),
     prisma.paymentStage.findMany({
       where: { contract: { projectId: project.id } },
@@ -50,9 +50,14 @@ export default async function CashflowPage() {
       where: { projectId: project.id },
       orderBy: [{ status: "asc" }, { expenseDate: "asc" }],
     }),
+    prisma.bankAccount.findMany({
+      where: { projectId: project.id },
+      orderBy: { createdAt: "asc" },
+    }),
   ]);
 
   const remaining = budget.planned - budget.totalSpent;
+  const bankAccountById = new Map(bankAccounts.map((a) => [a.id, a]));
 
   return (
     <div className="space-y-3">
@@ -374,6 +379,7 @@ export default async function CashflowPage() {
                 <th className="py-1 pr-2 font-semibold text-right">Dự kiến</th>
                 <th className="py-1 pr-2 font-semibold text-right">Thực tế</th>
                 <th className="py-1 pr-2 font-semibold">Ngày chi</th>
+                <th className="py-1 pr-2 font-semibold">Trả từ TK</th>
                 <th className="py-1 pr-2 font-semibold">Trạng thái</th>
                 <th className="py-1"></th>
               </tr>
@@ -391,6 +397,9 @@ export default async function CashflowPage() {
                     {e.actualCost != null ? fmtVND(Number(e.actualCost)) : "—"}
                   </td>
                   <td className="py-2 pr-2 money">{fmtDate(e.expenseDate)}</td>
+                  <td className="py-2 pr-2 text-ink-2 text-xs">
+                    {e.paidFromAccountId ? bankAccountById.get(e.paidFromAccountId)?.nickname ?? "—" : "—"}
+                  </td>
                   <td className="py-2 pr-2">
                     <Tag sev={e.status === "PAID" ? "good" : "neutral"}>
                       {OTHER_EXPENSE_STATUS[e.status]}
@@ -407,8 +416,15 @@ export default async function CashflowPage() {
                         actualCost: e.actualCost != null ? Number(e.actualCost) : null,
                         expenseDate: e.expenseDate ? e.expenseDate.toISOString() : null,
                         status: e.status,
+                        paidFromAccountId: e.paidFromAccountId,
                         note: e.note,
                       }}
+                      bankAccounts={bankAccounts.map((a) => ({
+                        id: a.id,
+                        nickname: a.nickname,
+                        bankName: a.bankName,
+                        accountNumber: a.accountNumber,
+                      }))}
                     />
                   </td>
                 </tr>

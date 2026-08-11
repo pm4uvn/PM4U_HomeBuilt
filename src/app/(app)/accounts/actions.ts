@@ -44,9 +44,13 @@ export async function updateBankAccount(accountId: string, fd: FormData) {
 
 export async function deleteBankAccount(accountId: string) {
   await requireUser();
-  const used = await prisma.paymentStage.count({ where: { paidFromAccountId: accountId } });
+  const [paymentStagesUsed, otherExpensesUsed] = await Promise.all([
+    prisma.paymentStage.count({ where: { paidFromAccountId: accountId } }),
+    prisma.otherExpense.count({ where: { paidFromAccountId: accountId } }),
+  ]);
+  const used = paymentStagesUsed + otherExpensesUsed;
   if (used > 0) {
-    throw new Error(`Không thể xóa — tài khoản này đã gắn với ${used} đợt thanh toán đã trả.`);
+    throw new Error(`Không thể xóa — tài khoản này đã gắn với ${used} khoản chi.`);
   }
   await prisma.bankAccount.delete({ where: { id: accountId } });
   revalidate();

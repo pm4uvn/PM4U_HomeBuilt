@@ -106,6 +106,7 @@ model BankAccount {
   accountHolder String?
   paymentStages PaymentStage[]
   transactions  PaymentTransaction[]
+  otherExpenses  OtherExpense[]
   createdAt     DateTime @default(now())
 }
 
@@ -495,6 +496,8 @@ model OtherExpense {
   actualCost  Decimal? @db.Decimal(18, 0)
   expenseDate DateTime? // ngày dự kiến/thực tế chi — dùng để đưa vào dự báo dòng tiền theo tháng
   status      OtherExpenseStatus @default(PLANNED)
+  paidFromAccountId String? // TK dùng để chi khoản phát sinh này khi đã/chuẩn bị thanh toán
+  paidFromAccount   BankAccount? @relation(fields: [paidFromAccountId], references: [id])
   note        String?
 }
 

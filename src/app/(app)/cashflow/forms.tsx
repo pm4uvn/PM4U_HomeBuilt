@@ -194,10 +194,24 @@ export type OtherExpenseEditRow = {
   actualCost: number | null;
   expenseDate: string | null;
   status: string;
+  paidFromAccountId: string | null;
   note: string | null;
 };
 
-export function UpdateOtherExpenseForm({ item }: { item: OtherExpenseEditRow }) {
+type BankAccountOption = {
+  id: string;
+  nickname: string;
+  bankName: string;
+  accountNumber: string;
+};
+
+export function UpdateOtherExpenseForm({
+  item,
+  bankAccounts,
+}: {
+  item: OtherExpenseEditRow;
+  bankAccounts: BankAccountOption[];
+}) {
   const [category, setCategory] = useState(item.category);
   return (
     <ModalButton label="Cập nhật" title="Cập nhật chi phí phát sinh" variant="default">
@@ -231,6 +245,16 @@ export function UpdateOtherExpenseForm({ item }: { item: OtherExpenseEditRow }) 
               <Input name="actualCost" inputMode="numeric" defaultValue={item.actualCost != null ? String(item.actualCost) : ""} />
             </Field>
           </div>
+          <Field label="Tài khoản chi trả">
+            <Select name="paidFromAccountId" defaultValue={item.paidFromAccountId ?? ""}>
+              <option value="">Chưa chọn tài khoản</option>
+              {bankAccounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.nickname} — {a.bankName} · {a.accountNumber}
+                </option>
+              ))}
+            </Select>
+          </Field>
           <div className="pt-2 flex gap-2">
             <Button type="submit" variant="primary" className="w-full">Lưu</Button>
             <Button

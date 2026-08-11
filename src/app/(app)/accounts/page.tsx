@@ -16,7 +16,7 @@ export default async function AccountsPage() {
     return <Card><EmptyState title="Chưa có dự án" sub="Tạo dự án ở trang Hợp đồng trước" /></Card>;
   }
 
-  const [bankAccounts, vendors] = await Promise.all([
+  const [bankAccounts, otherExpenses, vendors] = await Promise.all([
     prisma.bankAccount.findMany({
       where: { projectId: project.id },
       orderBy: { createdAt: "asc" },
@@ -28,6 +28,10 @@ export default async function AccountsPage() {
           orderBy: { paidDate: "desc" },
         },
       },
+    }),
+    prisma.otherExpense.findMany({
+      where: { projectId: project.id, status: "PAID" },
+      orderBy: { expenseDate: "desc" },
     }),
     prisma.vendor.findMany({ where: { projectId: project.id }, orderBy: { type: "asc" } }),
   ]);
@@ -49,7 +53,9 @@ export default async function AccountsPage() {
         </Card>
       ) : (
         bankAccounts.map((a) => {
-          const total = a.transactions.reduce((s, t) => s + Number(t.amount), 0);
+          const accountOtherExpenses = otherExpenses.filter((e) => e.paidFromAccountId === a.id);
+          const otherExpenseTotal = accountOtherExpenses.reduce((s, e) => s + Number(e.actualCost ?? 0), 0);
+          const total = a.transactions.reduce((s, t) => s + Number(t.amount), 0) + otherExpenseTotal;
           return (
             <Card key={a.id}>
               <div className="flex items-center gap-3 flex-wrap mb-2">
@@ -70,7 +76,7 @@ export default async function AccountsPage() {
                 />
               </div>
 
-              {a.transactions.length === 0 ? (
+              {a.transactions.length === 0 && accountOtherExpenses.length === 0 ? (
                 <p className="text-[13px] text-muted">Chưa có giao dịch nào qua tài khoản này.</p>
               ) : (
                 <div className="overflow-x-auto">
@@ -98,6 +104,21 @@ export default async function AccountsPage() {
                           {t.note && <div className="text-xs text-muted">{t.note}</div>}
                         </td>
                         <td className="py-2 text-right money font-bold">{fmtVND(Number(t.amount))}</td>
+                      </tr>
+                    ))}
+                    {accountOtherExpenses.map((e) => (
+                      <tr key={e.id} className="border-b border-grid last:border-0 text-[13px]">
+                        <td className="py-2 pr-2 money">{fmtDate(e.expenseDate)}</td>
+                        <td className="py-2 pr-2">
+                          <Link href="/cashflow" className="text-brand hover:underline font-semibold">
+                            Chi phí phát sinh
+                          </Link>
+                        </td>
+                        <td className="py-2 pr-2">
+                          {e.title}
+                          {e.note && <div className="text-xs text-muted">{e.note}</div>}
+                        </td>
+                        <td className="py-2 text-right money font-bold">{fmtVND(Number(e.actualCost ?? 0))}</td>
                       </tr>
                     ))}
                   </tbody>
