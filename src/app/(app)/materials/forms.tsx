@@ -40,6 +40,7 @@ export type MilestoneOption = {
 export type VatTuDuAnRow = {
   id: string;
   maVatTu: string;
+  coGiaThietThach: boolean;
   tenVatTu: string;
   tenNhomVatTu: string;
   khuVucSuDung: string | null;
@@ -268,7 +269,7 @@ export function EditVatTuDuAnForm({
             <Field label="Đơn giá dự kiến (VND)">
               <Input name="donGiaDuKien" inputMode="decimal" defaultValue={row.donGiaDuKien ?? ""} />
             </Field>
-            <Field label="Đơn giá chốt (VND)">
+            <Field label="Đơn giá chốt (trống = giá HĐ/dự kiến)">
               <Input name="donGiaChot" inputMode="decimal" defaultValue={row.donGiaChot ?? ""} />
             </Field>
           </div>
@@ -495,8 +496,8 @@ function MaterialRow({
   const phatSinhPct = phatSinh != null && r.thanhTienDuKien ? (phatSinh / r.thanhTienDuKien) * 100 : null;
   const overdue = overdueStages(r, today);
 
-  // So giá tham khảo web (Danh mục chuẩn) với đơn giá đang lập cho dự án — giúp nhìn nhanh giá đang
-  // cao/thấp hơn thị trường bao nhiêu % ngay tại từng dòng, không phải mở Danh mục tham khảo để đối chiếu
+  // So giá tham khảo web với đơn giá hợp đồng/dự kiến. Giá web chỉ là benchmark, không thay thế giá
+  // đang dùng để tính dự toán/quyết toán của dự án.
   const soVoiDuKien = r.donGiaThamKhao != null && r.donGiaDuKien != null ? r.donGiaThamKhao - r.donGiaDuKien : null;
   const soVoiDuKienPct = soVoiDuKien != null && r.donGiaDuKien ? (soVoiDuKien / r.donGiaDuKien) * 100 : null;
 
@@ -507,19 +508,20 @@ function MaterialRow({
           <div className="font-semibold text-[13.5px]">{r.tenVatTu}</div>
           <div className="text-xs text-ink-2">
             {r.khuVucSuDung && <>{r.khuVucSuDung} · </>}
-            Dự kiến: {r.khoiLuongDuKien ?? "?"} {r.donViTinh ?? ""} × {r.donGiaDuKien ? fmtVND(r.donGiaDuKien) : "?"}
+            Giá HĐ/dự kiến: {r.khoiLuongDuKien ?? "?"} {r.donViTinh ?? ""} × {r.donGiaDuKien ? fmtVND(r.donGiaDuKien) : "?"}
             {" = "}
             <span className="money font-semibold">{r.thanhTienDuKien ? fmtVND(r.thanhTienDuKien) : "—"}</span>
             {r.nhaCungCap && <> · {r.nhaCungCap.tenNhaCungCap}</>}
           </div>
           {r.donGiaThamKhao != null && (
             <div className="text-xs text-muted mt-0.5">
-              💡 Giá tham khảo web: <span className="money font-medium text-ink-2">{fmtVND(r.donGiaThamKhao)}</span>
+              Giá web chỉ so sánh: <span className="money font-medium text-ink-2">{fmtVND(r.donGiaThamKhao)}</span>
               {soVoiDuKienPct != null && Math.abs(soVoiDuKienPct) >= 0.5 && (
-                <span style={{ color: soVoiDuKien! > 0 ? "var(--critical)" : "var(--good-text)" }}>
-                  {" "}· {soVoiDuKien! > 0 ? "cao hơn" : "thấp hơn"} {Math.abs(soVoiDuKienPct).toFixed(0)}% giá đang lập
+                <span>
+                  {" "}· web {soVoiDuKien! > 0 ? "cao hơn" : "thấp hơn"} {Math.abs(soVoiDuKienPct).toFixed(0)}% giá HĐ
                 </span>
               )}
+              <span> · không dùng để tính tổng</span>
             </div>
           )}
           {r.thanhTienChot != null && (
@@ -803,20 +805,29 @@ export function CatalogBrowser({ items }: { items: CatalogRow[] }) {
       {groups.map((g) => (
         <div key={g}>
           <h3 className="text-[12px] font-semibold uppercase tracking-wider text-muted mb-1.5">{g}</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full">
+          <div className="overflow-hidden">
+            <table className="w-full table-fixed">
+              <colgroup>
+                <col className="w-[39%]" />
+                <col className="w-[5%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[16%]" />
+              </colgroup>
               <thead>
                 <tr className="text-left text-[11px] text-muted border-b border-grid">
                   <th className="py-1 pr-2 font-semibold cursor-pointer select-none" onClick={() => toggleSort("tenVatTu")}>
                     Vật tư{sortArrow("tenVatTu")}
                   </th>
-                  <th className="py-1 pr-2 font-semibold">ĐVT</th>
+                  <th className="py-1 pr-2 font-semibold text-center">ĐVT</th>
                   {PRICE_COLS.map((c) => (
-                    <th key={c.key} className="py-1 pr-2 font-semibold cursor-pointer select-none" onClick={() => toggleSort(c.key)}>
+                    <th key={c.key} className="py-1 pr-2 font-semibold cursor-pointer select-none text-right" onClick={() => toggleSort(c.key)}>
                       {c.label}{sortArrow(c.key)}
                     </th>
                   ))}
-                  <th className="py-1 font-semibold">Nguồn mua</th>
+                  <th className="py-1 font-semibold text-left">Nguồn mua</th>
                 </tr>
               </thead>
               <tbody>
@@ -826,27 +837,29 @@ export function CatalogBrowser({ items }: { items: CatalogRow[] }) {
                     const cheapest = cheapestKey(i);
                     return (
                       <tr key={i.id} className="border-b border-grid last:border-0 text-[13px] align-top">
-                        <td className="py-2 pr-2">
+                        <td className="py-2 pr-4">
                           <div className="font-medium">{i.tenVatTu}</div>
                           {i.thuongHieuGoiY && <div className="text-xs text-ink-2">{i.thuongHieuGoiY}</div>}
-                          {i.quyCach && <div className="text-xs text-muted">{i.quyCach}</div>}
+                          {i.quyCach && <div className="text-xs text-muted leading-snug line-clamp-2">{i.quyCach}</div>}
                           {i.xuatXu && <div className="text-xs text-muted">Xuất xứ: {i.xuatXu}</div>}
                         </td>
-                        <td className="py-2 pr-2 text-ink-2">{i.donViTinh ?? "—"}</td>
+                        <td className="py-2 pr-2 text-ink-2 text-center whitespace-nowrap">{i.donViTinh ?? "—"}</td>
                         {PRICE_COLS.map((c) => {
                           const v = i[c.key];
                           const isCheapest = cheapest === c.key;
                           return (
                             <td
                               key={c.key}
-                              className={`py-2 pr-2 money ${isCheapest ? "font-bold" : ""}`}
+                              className={`py-2 pr-2 money text-right whitespace-nowrap ${isCheapest ? "font-bold" : ""}`}
                               style={{ color: isCheapest ? "var(--good)" : undefined }}
                             >
                               {v ? fmtVND(v) : "—"}
                             </td>
                           );
                         })}
-                        <td className="py-2 text-ink-2">{VT_NGUON_MUA_MAC_DINH[i.nguonMuaMacDinh] ?? i.nguonMuaMacDinh}</td>
+                        <td className="py-2 text-ink-2 text-left leading-snug">
+                          {VT_NGUON_MUA_MAC_DINH[i.nguonMuaMacDinh] ?? i.nguonMuaMacDinh}
+                        </td>
                       </tr>
                     );
                   })}

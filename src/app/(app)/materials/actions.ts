@@ -98,7 +98,8 @@ export async function updateVatTuDuAn(id: string, fd: FormData) {
   const khoiLuongDuKien = numOrNull(fd, "khoiLuongDuKien");
   const khoiLuongThucTe = numOrNull(fd, "khoiLuongThucTe");
   const donGiaDuKien = numOrNull(fd, "donGiaDuKien");
-  const donGiaChot = numOrNull(fd, "donGiaChot");
+  const donGiaChotInput = numOrNull(fd, "donGiaChot");
+  const donGiaChot = donGiaChotInput ?? (khoiLuongThucTe != null ? donGiaDuKien : null);
   const ngayCan = await resolveNgayCan(fd);
 
   await prisma.vatTuDuAn.update({

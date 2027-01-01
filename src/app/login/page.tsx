@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,19 +16,25 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      setError(
-        error.message === "Invalid login credentials"
-          ? "Email hoặc mật khẩu không đúng"
-          : error.message,
-      );
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      router.push("/");
+      router.refresh();
+    } catch (error) {
+      if (isAuthRetryableFetchError(error) || error instanceof TypeError) {
+        setError("Không kết nối được dịch vụ đăng nhập Supabase. Vui lòng kiểm tra kết nối mạng và trạng thái dự án Supabase rồi thử lại.");
+      } else {
+        setError(
+          error instanceof Error && error.message === "Invalid login credentials"
+            ? "Email hoặc mật khẩu không đúng"
+            : "Đăng nhập không thành công. Vui lòng thử lại.",
+        );
+      }
+    } finally {
       setLoading(false);
-      return;
     }
-    router.push("/");
-    router.refresh();
   }
 
   return (
@@ -62,7 +69,7 @@ export default function LoginPage() {
           placeholder="••••••••"
         />
 
-        {error && <p className="text-critical text-sm mb-4">{error}</p>}
+        {error && <p role="alert" className="text-critical text-sm mb-4">{error}</p>}
 
         <button
           type="submit"

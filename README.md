@@ -36,6 +36,30 @@ node scripts/check-db.mjs                        # kiểm tra kết nối + đ�
 npm run db:migrate                               # Prisma migration khi đổi schema
 ```
 
+## Sao lưu Supabase về PostgreSQL Docker
+
+Quy trình này sao chép schema `public` (toàn bộ dữ liệu nghiệp vụ Prisma) vào volume Docker local.
+Supabase Auth và Storage là dịch vụ riêng, không nằm trong bản sao này.
+
+1. Mở Docker Desktop.
+2. Trong `.env`, thêm `SUPABASE_SOURCE_URL` bằng connection string port `5432` của Supabase.
+3. Chạy:
+
+```bash
+npm run db:local:sync
+```
+
+File backup được lưu tại `backups/supabase-public-latest.dump` và tự restore vào container
+`pm4u-postgres`. Sau đó đổi hai biến trong `.env` để app dùng local:
+
+```env
+DATABASE_URL=postgresql://pm4u:pm4u_local_only@localhost:54322/pm4u
+DIRECT_URL=postgresql://pm4u:pm4u_local_only@localhost:54322/pm4u
+```
+
+Nếu đã có file backup và Supabase không còn truy cập được, chạy `npm run db:local:restore`.
+Tắt container bằng `npm run db:local:down`; volume dữ liệu vẫn được giữ lại.
+
 ## Kiến trúc
 
 - **Next.js 16 App Router** — Server Components đọc dữ liệu qua tầng service (Prisma),

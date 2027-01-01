@@ -64,13 +64,21 @@ export default async function MaterialPricesPage() {
                           {listing.effectiveTo ? ` đến ${fmtDate(listing.effectiveTo)}` : " (đến khi có TB mới)"}
                         </span>
                       </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full">
+                      <div className="overflow-hidden">
+                        <table className="w-full table-fixed">
+                          <colgroup>
+                            <col className="w-[36%]" />
+                            <col className="w-[25%]" />
+                            <col className="w-[7%]" />
+                            {regions.map((r) => (
+                              <col key={r} style={{ width: `${32 / Math.max(regions.length, 1)}%` }} />
+                            ))}
+                          </colgroup>
                           <thead>
                             <tr className="text-left text-[11px] text-muted border-b border-grid">
                               <th className="py-1 pr-2 font-semibold">Tên vật liệu</th>
                               <th className="py-1 pr-2 font-semibold">Quy chuẩn</th>
-                              <th className="py-1 pr-2 font-semibold">Đơn vị</th>
+                              <th className="py-1 pr-2 font-semibold text-center">Đơn vị</th>
                               {regions.map((r) => (
                                 <th key={r} className="py-1 pr-2 font-semibold text-right">{r}</th>
                               ))}
@@ -78,14 +86,14 @@ export default async function MaterialPricesPage() {
                           </thead>
                           <tbody>
                             {listing.items.map((item) => (
-                              <tr key={item.id} className="border-b border-grid last:border-0 text-[13px]">
-                                <td className="py-2 pr-2 font-semibold">{item.name}</td>
-                                <td className="py-2 pr-2 text-ink-2 text-xs">{item.standard ?? "—"}</td>
-                                <td className="py-2 pr-2 text-ink-2">{item.unit}</td>
+                              <tr key={item.id} className="border-b border-grid last:border-0 text-[13px] align-top">
+                                <td className="py-2 pr-3 font-semibold leading-snug">{item.name}</td>
+                                <td className="py-2 pr-3 text-ink-2 text-xs leading-snug line-clamp-2">{item.standard ?? "—"}</td>
+                                <td className="py-2 pr-2 text-ink-2 text-center whitespace-nowrap">{item.unit}</td>
                                 {regions.map((r) => {
                                   const rp = item.regionPrices.find((x) => x.region === r);
                                   return (
-                                    <td key={r} className="py-2 pr-2 text-right money">
+                                    <td key={r} className="py-2 pr-2 text-right money leading-snug">
                                       {rp ? (
                                         <>
                                           {fmtVND(Number(rp.unitPrice))}

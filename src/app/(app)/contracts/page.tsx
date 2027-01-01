@@ -2,11 +2,12 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
 import { Card, EmptyState } from "@/components/ui";
+import { isMaterialSupplyContract } from "@/lib/cashflow-classification";
 import { computeStageGrossAmount } from "@/lib/payment-calc";
 import { VENDOR_TYPE } from "@/lib/labels";
 import {
   CreateProjectForm, CreateVendorForm, EditVendorForm, CreateContractForm,
-  ContractRow,
+  ContractCategoryTable,
 } from "./forms";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,56 @@ export default async function ContractsPage() {
     }),
   ]);
 
+  const vendorOptions = vendors.map((v) => ({ id: v.id, name: v.name, type: v.type }));
+  const contractRows = contracts.map((c) => {
+    const valueWithVat = Number(c.contractValue) * (1 + Number(c.vatRate) / 100);
+    const totalPaid = c.paymentStages.reduce((sum, stage) => sum + Number(stage.paidAmount ?? 0), 0);
+    const stages = c.paymentStages
+      .sort((a, b) => a.stageNo - b.stageNo)
+      .map((stage) => ({
+        id: stage.id,
+        stageNo: stage.stageNo,
+        name: stage.name,
+        gross: computeStageGrossAmount({
+          contractValue: Number(c.contractValue),
+          vatRate: Number(c.vatRate),
+          retentionPct: Number(c.retentionPct),
+          percent: Number(stage.percent),
+          isFinal: stage.isFinal,
+        }),
+        dueDate: stage.dueDate?.toISOString() ?? null,
+        status: stage.status,
+        paidAmount: stage.paidAmount ? Number(stage.paidAmount) : null,
+      }));
+    const stagePercentTotal = c.paymentStages.reduce((sum, stage) => sum + Number(stage.percent), 0);
+    const valueFromStages = stages.reduce((sum, stage) => sum + stage.gross, 0);
+    const displayValue = stages.length > 0 && stagePercentTotal < 99.99 ? valueFromStages : valueWithVat;
+
+    return {
+      id: c.id,
+      vendorId: c.vendorId,
+      code: c.code,
+      title: c.title,
+      category: c.category ?? "OTHER",
+      vendorName: c.vendor.name,
+      vendorType: c.vendor.type,
+      contractValue: Number(c.contractValue),
+      vatRate: Number(c.vatRate),
+      retentionPct: Number(c.retentionPct),
+      valueWithVat: displayValue,
+      stagePercentTotal: stages.length > 0 ? stagePercentTotal : null,
+      totalPaid,
+      paidStagesCount: c.paymentStages.filter((stage) => stage.status === "PAID").length,
+      totalStagesCount: c.paymentStages.length,
+      signedDate: c.signedDate?.toISOString() ?? null,
+      startDate: c.startDate?.toISOString() ?? null,
+      plannedEndDate: c.plannedEndDate?.toISOString() ?? null,
+      status: c.status,
+      isMaterialSupply: isMaterialSupplyContract(c),
+      stages,
+    };
+  });
+
   return (
     <div className="space-y-3">
       <header className="flex items-center gap-3 flex-wrap">
@@ -48,7 +99,7 @@ export default async function ContractsPage() {
           {vendors.length > 0 && (
             <CreateContractForm
               projectId={project.id}
-              vendors={vendors.map((v) => ({ id: v.id, name: v.name, type: v.type }))}
+              vendors={vendorOptions}
             />
           )}
         </div>
@@ -80,77 +131,7 @@ export default async function ContractsPage() {
         {contracts.length === 0 ? (
           <EmptyState title="Chưa có hợp đồng nào" />
         ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Số HĐ</th>
-                <th className="py-1 pr-2 font-semibold">Nhà thầu</th>
-                <th className="py-1 pr-2 font-semibold text-right">Giá trị (gồm VAT)</th>
-                <th className="py-1 pr-2 font-semibold text-right">Đã thanh toán</th>
-                <th className="py-1 pr-2 font-semibold">Các đợt</th>
-                <th className="py-1 pr-2 font-semibold">Hoàn thành</th>
-                <th className="py-1 pr-2 font-semibold">Trạng thái</th>
-                <th className="py-1 font-semibold"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {contracts.map((c) => {
-                const valueWithVat = Number(c.contractValue) * (1 + Number(c.vatRate) / 100);
-                const totalPaid = c.paymentStages.reduce((s, st) => s + Number(st.paidAmount ?? 0), 0);
-                const stages = c.paymentStages
-                  .sort((a, b) => a.stageNo - b.stageNo)
-                  .map((s) => ({
-                    id: s.id,
-                    stageNo: s.stageNo,
-                    name: s.name,
-                    gross: computeStageGrossAmount({
-                      contractValue: Number(c.contractValue),
-                      vatRate: Number(c.vatRate),
-                      retentionPct: Number(c.retentionPct),
-                      percent: Number(s.percent),
-                      isFinal: s.isFinal,
-                    }),
-                    dueDate: s.dueDate?.toISOString() ?? null,
-                    status: s.status,
-                    paidAmount: s.paidAmount ? Number(s.paidAmount) : null,
-                  }));
-                // Giá trị hiển thị = tổng các đợt thanh toán (nhất quán với trang chi tiết hợp đồng) —
-                // chỉ dùng công thức phẳng value*(1+VAT) khi CHƯA có đợt thanh toán nào.
-                const stagePercentTotal = c.paymentStages.reduce((s, st) => s + Number(st.percent), 0);
-                const valueFromStages = stages.reduce((s, st) => s + st.gross, 0);
-                const displayValue = stages.length > 0 ? valueFromStages : valueWithVat;
-                return (
-                  <ContractRow
-                    key={c.id}
-                    c={{
-                      id: c.id,
-                      vendorId: c.vendorId,
-                      code: c.code,
-                      title: c.title,
-                      vendorName: c.vendor.name,
-                      vendorType: c.vendor.type,
-                      contractValue: Number(c.contractValue),
-                      vatRate: Number(c.vatRate),
-                      retentionPct: Number(c.retentionPct),
-                      valueWithVat: displayValue,
-                      stagePercentTotal: stages.length > 0 ? stagePercentTotal : null,
-                      totalPaid,
-                      paidStagesCount: c.paymentStages.filter((s) => s.status === "PAID").length,
-                      totalStagesCount: c.paymentStages.length,
-                      signedDate: c.signedDate?.toISOString() ?? null,
-                      startDate: c.startDate?.toISOString() ?? null,
-                      plannedEndDate: c.plannedEndDate?.toISOString() ?? null,
-                      status: c.status,
-                      stages,
-                    }}
-                    vendors={vendors.map((v) => ({ id: v.id, name: v.name, type: v.type }))}
-                  />
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
+          <ContractCategoryTable rows={contractRows} vendors={vendorOptions} />
         )}
       </Card>
     </div>

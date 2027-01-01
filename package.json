@@ -11,7 +11,11 @@
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "db:studio": "prisma studio",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "db:local:up": "docker compose up -d db",
+    "db:local:down": "docker compose down",
+    "db:local:sync": "node scripts/sync-supabase-to-docker.mjs",
+    "db:local:restore": "node scripts/sync-supabase-to-docker.mjs --restore-only"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.2",

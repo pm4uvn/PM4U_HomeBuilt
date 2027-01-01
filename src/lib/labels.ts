@@ -24,6 +24,15 @@ export const CONTRACT_STATUS: Record<string, string> = {
   TERMINATED: "Hủy ngang",
 };
 
+export const CONTRACT_CATEGORY: Record<string, string> = {
+  DESIGN: "Thiết kế",
+  ROUGH: "Thô",
+  FINISHING: "Hoàn thiện",
+  INTERIOR: "Nội thất",
+  ELECTRONICS: "Đồ điện tử",
+  OTHER: "Khác",
+};
+
 export const PENALTY_TYPE: Record<string, string> = {
   CONTRACTOR_LATE_PROGRESS: "Thầu trễ tiến độ",
   OWNER_LATE_PAYMENT: "CĐT chậm thanh toán",

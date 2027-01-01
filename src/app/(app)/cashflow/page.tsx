@@ -2,438 +2,238 @@ import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
-import { getBudgetSummary } from "@/services/budget.service";
-import { getMonthlyForecast } from "@/services/cashflow-forecast.service";
+import { getActualCashflow, getMonthlyForecast } from "@/services/cashflow-forecast.service";
 import { computeStageGrossAmount } from "@/lib/payment-calc";
-import { tinhThanhTien } from "@/lib/vattu-calc";
-import { Card, Tag, StatusPill, EmptyState } from "@/components/ui";
-import { fmtVND, fmtTr, fmtDate } from "@/lib/format";
-import { OWNER_SUPPLY_CATEGORY, PURCHASE_STATUS, PAYMENT_STATUS, VT_TRANG_THAI_THI_CONG, TB_TRANG_THAI_LAP_DAT, OTHER_EXPENSE_CATEGORY, OTHER_EXPENSE_STATUS } from "@/lib/labels";
-import { CreatePurchaseForm, UpdatePurchaseForm, ForecastMonthGroups, CreateOtherExpenseForm, UpdateOtherExpenseForm } from "./forms";
+import { Card, EmptyState, StatusPill } from "@/components/ui";
+import { fmtDate, fmtTr, fmtVND as formatVND } from "@/lib/format";
+import { CONTRACT_CATEGORY, OTHER_EXPENSE_STATUS, PAYMENT_STATUS } from "@/lib/labels";
+import { CashflowChartTabs, CreateOtherExpenseForm, UpdateOtherExpenseForm } from "./forms";
 
 export const dynamic = "force-dynamic";
 
-/** Tên hiển thị danh mục chi phí phát sinh — CUSTOM (OTHER) dùng tên tự đặt, các danh mục còn lại dùng tên có sẵn */
-const otherExpenseCategoryName = (e: { category: string; categoryLabel: string | null }) =>
-  e.category === "OTHER" ? (e.categoryLabel || "Khác") : OTHER_EXPENSE_CATEGORY[e.category];
+const categoryOrder = ["DESIGN", "ROUGH", "FINISHING", "INTERIOR", "ELECTRONICS", "OTHER"];
+const categoryColor: Record<string, string> = {
+  DESIGN: "#7c3aed", ROUGH: "var(--warning)", FINISHING: "var(--series-1)",
+  INTERIOR: "var(--good)", ELECTRONICS: "var(--serious)", OTHER: "var(--text-muted)",
+};
+const paymentSeverity: Record<string, "good" | "warning" | "serious" | "critical" | "neutral"> = {
+  PAID: "good", PARTIAL: "warning", DUE: "serious", OVERDUE: "critical", PLANNED: "neutral",
+};
+
+const fmtVND = (amount: number) => formatVND(Math.round(amount));
+
+function PaymentColumns({ expenses = false }: { expenses?: boolean }) {
+  return <>
+    <colgroup>
+      <col />
+      <col className="w-40" />
+      <col className="w-40" />
+      <col className="w-28" />
+      <col className={expenses ? "w-28" : "w-40"} />
+      {expenses && <col className="w-20" />}
+    </colgroup>
+    <thead>
+      <tr className="border-b border-grid bg-page/50 text-left text-xs text-ink-2">
+        <th scope="col" className="px-3 py-2 font-semibold">{expenses ? "Khoản chi" : "Đợt thanh toán"}</th>
+        <th scope="col" className="px-3 py-2 text-right font-semibold">Kế hoạch</th>
+        <th scope="col" className="px-3 py-2 text-right font-semibold">Đã trả</th>
+        <th scope="col" className="px-3 py-2 text-center font-semibold">Ngày</th>
+        <th scope="col" className="px-3 py-2 font-semibold">Trạng thái</th>
+        {expenses && <th scope="col" className="px-3 py-2 text-right font-semibold">Thao tác</th>}
+      </tr>
+    </thead>
+  </>;
+}
 
 export default async function CashflowPage() {
   await requireUser();
   const project = await getDefaultProject();
-  if (!project) {
-    return <Card><EmptyState title="Chưa có dự án" sub="Tạo dự án ở trang Hợp đồng trước" /></Card>;
-  }
+  if (!project) return <Card><EmptyState title="Chưa có dự án" sub="Tạo dự án ở trang Hợp đồng trước" /></Card>;
 
-  const [budget, stages, purchases, forecast, vatTuDuAnList, thietBiDuAnList, otherExpenses, bankAccounts] = await Promise.all([
-    getBudgetSummary(project.id),
+  const [stages, otherExpenses, bankAccounts, forecast, actualCashflow] = await Promise.all([
     prisma.paymentStage.findMany({
       where: { contract: { projectId: project.id } },
       include: { contract: { include: { vendor: true } }, paidFromAccount: true, triggerMilestone: true },
-      orderBy: [{ status: "asc" }, { dueDate: "asc" }],
-    }),
-    prisma.ownerPurchaseItem.findMany({
-      where: { projectId: project.id },
-      orderBy: [{ status: "asc" }, { neededByDate: "asc" }],
-    }),
-    getMonthlyForecast(project.id),
-    // Module vật tư (bảng riêng ngoài Prisma migrate, app single-project nên không lọc theo projectId)
-    prisma.vatTuDuAn.findMany({
-      include: { vatTu: { include: { nhom: true } } },
-      orderBy: [{ vatTu: { nhom: { thuTu: "asc" } } }, { id: "asc" }],
-    }),
-    // Module thiết bị điện tử (cùng bảng riêng ngoài Prisma migrate, cùng lý do không lọc theo projectId)
-    prisma.thietBiDuAn.findMany({
-      include: { thietBi: true },
-      orderBy: [{ thietBi: { maNhom: "asc" } }, { id: "asc" }],
+      orderBy: [{ contract: { category: "asc" } }, { status: "asc" }, { dueDate: "asc" }],
     }),
     prisma.otherExpense.findMany({
       where: { projectId: project.id },
+      select: {
+        id: true, category: true, categoryLabel: true, title: true, expenseDate: true,
+        plannedCost: true, actualCost: true, status: true, paidFromAccountId: true, note: true,
+      },
       orderBy: [{ status: "asc" }, { expenseDate: "asc" }],
     }),
     prisma.bankAccount.findMany({
       where: { projectId: project.id },
+      select: { id: true, nickname: true, bankName: true, accountNumber: true },
       orderBy: { createdAt: "asc" },
     }),
+    getMonthlyForecast(project.id),
+    getActualCashflow(project.id),
   ]);
 
-  const remaining = budget.planned - budget.totalSpent;
-  const bankAccountById = new Map(bankAccounts.map((a) => [a.id, a]));
+  const stageGross = (stage: (typeof stages)[number]) => computeStageGrossAmount({
+    contractValue: Number(stage.contract.contractValue), vatRate: Number(stage.contract.vatRate),
+    retentionPct: Number(stage.contract.retentionPct), percent: Number(stage.percent), isFinal: stage.isFinal,
+  });
+  const groups = categoryOrder.map((category) => {
+    const categoryStages = stages.filter((stage) => (stage.contract.category ?? "OTHER") === category);
+    const contracts = [...new Set(categoryStages.map((stage) => stage.contractId))].map((contractId) => {
+      const contractStages = categoryStages.filter((stage) => stage.contractId === contractId)
+        .sort((a, b) => a.stageNo - b.stageNo);
+      // Round once per contract so fractional dong from stage percentages don't accumulate.
+      const estimated = Math.round(contractStages.reduce((sum, stage) => sum + stageGross(stage), 0));
+      const actual = contractStages.reduce((sum, stage) => sum + Number(stage.paidAmount ?? 0), 0);
+      return { contract: contractStages[0].contract, stages: contractStages, estimated, actual, remaining: estimated - actual };
+    });
+    const estimated = contracts.reduce((sum, contract) => sum + contract.estimated, 0);
+    const actual = contracts.reduce((sum, contract) => sum + contract.actual, 0);
+    return { category, stages: categoryStages, contracts, contractCount: contracts.length,
+      estimated, actual, remaining: estimated - actual };
+  }).filter((group) => group.contractCount > 0);
+  const totalEstimated = groups.reduce((sum, group) => sum + group.estimated, 0);
+  const totalActual = groups.reduce((sum, group) => sum + group.actual, 0);
+  const otherEstimated = otherExpenses.reduce((sum, expense) => sum + Number(expense.plannedCost ?? expense.actualCost ?? 0), 0);
+  const otherActual = otherExpenses.reduce(
+    (sum, expense) => sum + (expense.status === "PAID" ? Number(expense.actualCost ?? 0) : 0), 0,
+  );
+  const otherRemaining = otherEstimated - otherActual;
+  const grandEstimated = totalEstimated + otherEstimated;
+  const grandActual = totalActual + otherActual;
+  const totalRemaining = grandEstimated - grandActual;
+  const actualUndatedTotal = actualCashflow.undated.reduce((sum, item) => sum + item.amount, 0);
+  const forecastUndatedTotal = forecast.undated.reduce((sum, item) => sum + item.amount, 0);
 
-  return (
-    <div className="space-y-3">
-      <header className="flex items-center gap-3 flex-wrap">
-        <h1 className="text-xl font-bold">💰 Dòng tiền & Ngân sách</h1>
-        <div className="ml-auto flex gap-2">
-          <CreateOtherExpenseForm projectId={project.id} />
-          <CreatePurchaseForm projectId={project.id} />
+  return <div className="space-y-3">
+    <header className="flex items-center gap-3 flex-wrap">
+      <h1 className="text-xl font-bold">💰 Dòng tiền & Ngân sách</h1>
+      <span className="text-sm text-muted">Hợp đồng theo loại và chi phí phát sinh khác</span>
+      <div className="ml-auto"><CreateOtherExpenseForm projectId={project.id} /></div>
+    </header>
+
+    <div className="grid grid-cols-3 gap-3 max-md:grid-cols-1">
+      <Card title="Tổng kế hoạch"><div className="text-xl font-bold money">{fmtTr(grandEstimated)}</div><div className="mt-1 text-xs text-muted">Hợp đồng và phát sinh khác</div></Card>
+      <Card title="Actual đã thanh toán"><div className="text-xl font-bold money">{fmtTr(grandActual)}</div><div className="mt-1 text-xs text-muted">Giao dịch hợp đồng và phát sinh đã chi</div></Card>
+      <Card title="Còn phải thanh toán"><div className="text-xl font-bold money" style={{ color: totalRemaining < 0 ? "var(--critical)" : "var(--good-text)" }}>{fmtTr(Math.abs(totalRemaining))}{totalRemaining < 0 ? " vượt" : ""}</div><div className="mt-1 text-xs text-muted">Kế hoạch trừ actual</div></Card>
+    </div>
+
+    <div className="grid grid-cols-6 gap-3 max-xl:grid-cols-3 max-md:grid-cols-2 max-sm:grid-cols-1">
+      {groups.map((group) => {
+        const progress = group.estimated > 0 ? group.actual / group.estimated * 100 : 0;
+        return <a key={group.category} href={`#cashflow-${group.category.toLowerCase()}`} className="group rounded-xl focus-visible:outline-2 focus-visible:outline-brand" title="Xem chi tiết dòng tiền">
+          <Card className="h-full transition-colors group-hover:border-brand">
+            <div className="mb-3 text-[12px] font-semibold uppercase text-muted">{CONTRACT_CATEGORY[group.category] ?? group.category}</div>
+            <div className="text-lg font-bold money">{fmtVND(group.actual)}</div>
+            <div className="mt-1 text-xs text-muted money">Kế hoạch {fmtVND(group.estimated)}</div>
+            <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-grid"><div className="h-full" style={{ width: `${Math.min(progress, 100)}%`, background: categoryColor[group.category] }} /></div>
+            <div className="mt-1 text-xs text-muted">{group.contractCount} HĐ · {progress.toFixed(1)}% đã chi · <span className="text-brand">Xem chi tiết</span></div>
+          </Card>
+        </a>;
+      })}
+      <a href="#cashflow-other-expenses" className="group rounded-xl focus-visible:outline-2 focus-visible:outline-brand" title="Xem chi tiết phát sinh khác">
+        <Card className="h-full transition-colors group-hover:border-brand">
+          <div className="mb-3 text-[12px] font-semibold uppercase text-muted">Phát sinh khác</div>
+          <div className="text-lg font-bold money">{fmtVND(otherActual)}</div>
+          <div className="mt-1 text-xs text-muted money">Kế hoạch {fmtVND(otherEstimated)}</div>
+          <div className="mt-2 h-1.5 overflow-hidden rounded-sm bg-grid"><div className="h-full bg-[var(--critical)]" style={{ width: `${otherEstimated > 0 ? Math.min(otherActual / otherEstimated * 100, 100) : 0}%` }} /></div>
+          <div className="mt-1 text-xs text-muted">{otherExpenses.length} khoản · {otherEstimated > 0 ? (otherActual / otherEstimated * 100).toFixed(1) : "0.0"}% đã chi · <span className="text-brand">Xem chi tiết</span></div>
+        </Card>
+      </a>
+    </div>
+
+    <Card title="Biểu đồ dòng tiền theo loại hợp đồng">
+      <CashflowChartTabs forecastItems={forecast.months.flatMap((month) => month.items)} actualItems={actualCashflow.items}
+        remaining={forecast.remaining}
+        forecastUndated={{ count: forecast.undated.length, total: forecastUndatedTotal }} actualUndated={{ count: actualCashflow.undated.length, total: actualUndatedTotal }} />
+    </Card>
+
+    <Card title="Chi tiết dòng tiền theo loại hợp đồng">
+      {groups.length === 0 && otherExpenses.length === 0 ? <EmptyState title="Chưa có dòng tiền" sub="Thiết lập đợt thanh toán hợp đồng hoặc thêm chi phí phát sinh" /> : <div className="min-w-0 space-y-3">
+        <div className="grid grid-cols-3 gap-3 rounded-md border border-grid bg-page p-3 max-sm:grid-cols-1">
+          <div><div className="text-[10px] font-semibold uppercase text-muted">Tổng kế hoạch</div><div className="money mt-1 font-bold">{fmtVND(grandEstimated)}</div></div>
+          <div><div className="text-[10px] font-semibold uppercase text-muted">Tổng actual</div><div className="money mt-1 font-bold">{fmtVND(grandActual)}</div></div>
+          <div><div className="text-[10px] font-semibold uppercase text-muted">Tổng cần thanh toán</div><div className="money mt-1 font-bold" style={{ color: totalRemaining < 0 ? "var(--critical)" : "var(--good-text)" }}>{totalRemaining < 0 ? "Vượt " : ""}{fmtVND(Math.abs(totalRemaining))}</div></div>
         </div>
-      </header>
-
-      {/* KPI */}
-      <div className="grid grid-cols-4 gap-3 max-lg:grid-cols-2">
-        <Card title="Ngân sách dự kiến"><div className="text-xl font-bold money">{fmtTr(budget.planned)}</div></Card>
-        <Card title="Đã chi (5 dòng tiền)">
-          <div className="text-xl font-bold money">{fmtTr(budget.totalSpent)}</div>
-          <div className="text-xs text-ink-2 mt-1 money">
-            Thầu {fmtTr(budget.contractorPaid)} · CĐT mua {fmtTr(budget.ownerPaid)} · Vật tư {fmtTr(budget.materialsSpent)} · Thiết bị {fmtTr(budget.equipmentSpent)} · Phát sinh khác {fmtTr(budget.otherExpensesSpent)}
-          </div>
-        </Card>
-        <Card title="Còn lại">
-          <div className="text-xl font-bold money" style={{ color: remaining < 0 ? "var(--critical)" : "var(--good-text)" }}>
-            {fmtTr(remaining)}
-          </div>
-          {budget.overrun && <Tag sev="critical">Vượt ngân sách</Tag>}
-        </Card>
-        <Card title="Phát sinh đã duyệt">
-          <div className="text-xl font-bold money">
-            {budget.approvedVariations >= 0 ? "+" : ""}{fmtTr(budget.approvedVariations)}
-          </div>
-        </Card>
-      </div>
-
-      {/* Dự báo dòng tiền theo tháng */}
-      <Card title="Dự báo dòng tiền theo tháng">
-        {forecast.months.length === 0 ? (
-          <EmptyState title="Chưa có khoản chi nào để dự báo" />
-        ) : (
-          <div className="space-y-3">
-            {forecast.months.map((m) => {
-              const maxTotal = Math.max(...forecast.months.map((x) => x.total));
-              return (
-                <div key={m.monthKey}>
-                  <div className="flex items-center gap-3 mb-1">
-                    <span className="font-semibold text-[13px] w-16 shrink-0">{m.monthLabel}</span>
-                    <div className="flex-1 h-2.5 rounded-full bg-grid overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${(m.total / maxTotal) * 100}%`, background: "var(--series-1)" }}
-                      />
-                    </div>
-                    <span className="font-bold text-[13px] money w-28 text-right shrink-0">{fmtVND(m.total)}</span>
+        {groups.map((group) => <details id={`cashflow-${group.category.toLowerCase()}`} key={group.category} className="scroll-mt-4 rounded-md border border-grid target:border-brand" open>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-3">
+            <span className="size-2.5 rounded-[2px]" style={{ background: categoryColor[group.category] }} />
+            <strong>{CONTRACT_CATEGORY[group.category] ?? group.category}</strong>
+            <span className="text-xs text-muted">{group.contractCount} hợp đồng · {group.stages.length} đợt</span>
+            <span className="ml-auto text-right text-xs text-muted max-sm:w-full max-sm:text-left">
+              Kế hoạch <span className="money font-semibold text-ink-2">{fmtVND(group.estimated)}</span>
+              <span className="mx-1.5">·</span>Actual <span className="money font-semibold text-ink-2">{fmtVND(group.actual)}</span>
+              <span className="mx-1.5">·</span>Cần trả <span className="money font-bold" style={{ color: group.remaining < 0 ? "var(--critical)" : "var(--good-text)" }}>{group.remaining < 0 ? "Vượt " : ""}{fmtVND(Math.abs(group.remaining))}</span>
+            </span>
+          </summary>
+          <div className="space-y-2 border-t border-grid p-2">
+            {group.contracts.map((contractGroup) => {
+              const progress = contractGroup.estimated > 0 ? contractGroup.actual / contractGroup.estimated * 100 : 0;
+              return <details key={contractGroup.contract.id} className="@container rounded-md border border-grid bg-surface" open>
+                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-2.5 @min-[880px]:grid-cols-[minmax(0,1fr)_auto_30rem]">
+                  <div className="min-w-0 [overflow-wrap:anywhere]">
+                    <Link href={`/contracts/${contractGroup.contract.id}`} className="font-semibold text-brand hover:underline">{contractGroup.contract.code}</Link>
+                    <div className="text-xs text-muted">{contractGroup.contract.title} · {contractGroup.contract.vendor.name}</div>
                   </div>
-                  <ForecastMonthGroups items={m.items} />
-                </div>
-              );
+                  <span className="money whitespace-nowrap text-xs text-muted">{contractGroup.stages.length} đợt · {progress.toFixed(1)}%</span>
+                  <div className="col-span-full grid grid-cols-3 gap-2 text-right @min-[880px]:col-span-1 @max-[480px]:grid-cols-1 @max-[480px]:[&>div]:flex @max-[480px]:[&>div]:items-center @max-[480px]:[&>div]:justify-between">
+                    <div><div className="text-[10px] uppercase text-muted">Kế hoạch</div><div className="money text-sm font-semibold">{fmtVND(contractGroup.estimated)}</div></div>
+                    <div><div className="text-[10px] uppercase text-muted">Đã trả</div><div className="money text-sm font-semibold">{fmtVND(contractGroup.actual)}</div></div>
+                    <div><div className="text-[10px] uppercase text-muted">Cần thanh toán</div><div className="money text-sm font-bold" style={{ color: contractGroup.remaining < 0 ? "var(--critical)" : "var(--good-text)" }}>{contractGroup.remaining < 0 ? "Vượt " : ""}{fmtVND(Math.abs(contractGroup.remaining))}</div></div>
+                  </div>
+                </summary>
+                <div className="overflow-x-auto border-t border-grid"><table className="w-full min-w-[820px] table-fixed">
+                  <PaymentColumns />
+                  <tbody>{contractGroup.stages.map((stage) => <tr key={stage.id} className="border-b border-grid last:border-0 text-[13px]">
+                    <td className="px-3 py-2 [overflow-wrap:anywhere]">
+                      <span className="whitespace-nowrap font-semibold">Đợt {stage.stageNo}:</span>{" "}
+                      {stage.name.replace(new RegExp("^[•\\s]*Đợt\\s+" + stage.stageNo + "\\s*:\\s*", "i"), "")}
+                    </td>
+                    <td className="px-3 py-2 text-right money whitespace-nowrap font-semibold">{fmtVND(stageGross(stage))}</td>
+                    <td className="px-3 py-2 text-right money whitespace-nowrap">{fmtVND(Number(stage.paidAmount ?? 0))}</td>
+                    <td className="px-3 py-2 text-center money whitespace-nowrap text-muted">{fmtDate(stage.paidDate ?? stage.dueDate)}</td>
+                    <td className="px-3 py-2"><StatusPill status={paymentSeverity[stage.status] ?? "neutral"} label={PAYMENT_STATUS[stage.status]} /></td>
+                  </tr>)}</tbody>
+                </table></div>
+              </details>;
             })}
           </div>
-        )}
-        {forecast.undated.length > 0 && (
-          <p className="text-xs text-muted mt-3 pt-3 border-t border-grid">
-            ⚠️ {forecast.undated.length} đợt chưa có hạn lẫn milestone dự kiến nên chưa đưa vào dự báo:{" "}
-            {forecast.undated.map((u) => `${u.label} (${u.contractCode})`).join(", ")}. Gắn milestone hoặc đặt ngày dự kiến ở trang Tiến độ để dự báo đầy đủ.
-          </p>
-        )}
-      </Card>
-
-      {/* Dòng tiền 1: trả nhà thầu */}
-      <Card title="Dòng tiền 1 — Trả nhà thầu theo đợt hợp đồng">
-        {stages.length === 0 ? (
-          <EmptyState title="Chưa có đợt thanh toán nào" sub="Cấu hình trong chi tiết từng hợp đồng" />
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Hợp đồng</th>
-                <th className="py-1 pr-2 font-semibold">Đợt</th>
-                <th className="py-1 pr-2 font-semibold text-right">Số tiền</th>
-                <th className="py-1 pr-2 font-semibold">Hạn</th>
-                <th className="py-1 pr-2 font-semibold">Trạng thái</th>
-                <th className="py-1 font-semibold">Trả từ TK</th>
-              </tr>
-            </thead>
-            <tbody>
-              {stages.map((s) => {
-                // Nhất quán với chi tiết hợp đồng: gốc + VAT, trừ/hoàn retention; nếu PARTIAL hiện số còn thiếu
-                const gross = computeStageGrossAmount({
-                  contractValue: Number(s.contract.contractValue),
-                  vatRate: Number(s.contract.vatRate),
-                  retentionPct: Number(s.contract.retentionPct),
-                  percent: Number(s.percent),
-                  isFinal: s.isFinal,
-                });
-                const paidSoFar = s.paidAmount != null ? Number(s.paidAmount) : 0;
-                const amount = s.status === "PAID" ? paidSoFar : Math.round(gross - (s.status === "PARTIAL" ? paidSoFar : 0));
-                return (
-                  <tr key={s.id} className="border-b border-grid last:border-0 text-[13px]">
-                    <td className="py-2 pr-2">
-                      <Link href={`/contracts/${s.contractId}`} className="text-brand hover:underline font-semibold">
-                        {s.contract.code}
-                      </Link>
-                      <span className="text-muted"> · {s.contract.vendor.name}</span>
-                    </td>
-                    <td className="py-2 pr-2">Đợt {s.stageNo}: {s.name}</td>
-                    <td className="py-2 pr-2 text-right money font-bold">
-                      {fmtVND(amount)}
-                      {s.status === "PARTIAL" && (
-                        <div className="text-xs font-normal" style={{ color: "var(--serious)" }}>còn thiếu</div>
-                      )}
-                    </td>
-                    <td className="py-2 pr-2 money">
-                      {s.dueDate ? (
-                        fmtDate(s.dueDate)
-                      ) : s.triggerMilestone?.plannedDate ? (
-                        <span className="text-muted italic" title="Dự kiến — chỉ chính thức sau khi milestone nghiệm thu đạt">
-                          ~{fmtDate(s.triggerMilestone.plannedDate)}
-                        </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="py-2 pr-2">
-                      <StatusPill
-                        status={s.status === "PAID" ? "good" : s.status === "OVERDUE" ? "critical" : s.status === "PARTIAL" ? "serious" : s.status === "DUE" ? "warning" : "neutral"}
-                        label={PAYMENT_STATUS[s.status]}
-                      />
-                    </td>
-                    <td className="py-2 text-ink-2 text-xs">
-                      {s.paidFromAccount ? s.paidFromAccount.nickname : "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </Card>
-
-      {/* Dòng tiền 2: CĐT tự mua */}
-      <Card title={`Dòng tiền 2 — Hạng mục CĐT tự cung cấp (kế hoạch ${fmtTr(budget.ownerPlanned)})`}>
-        {purchases.length === 0 ? (
-          <EmptyState title="Chưa có hạng mục nào" sub="Gạch ốp lát, thiết bị vệ sinh, điện máy, nội thất rời…" />
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Danh mục</th>
-                <th className="py-1 pr-2 font-semibold">Hạng mục</th>
-                <th className="py-1 pr-2 font-semibold text-right">Dự kiến</th>
-                <th className="py-1 pr-2 font-semibold text-right">Thực tế</th>
-                <th className="py-1 pr-2 font-semibold">Cần trước</th>
-                <th className="py-1 pr-2 font-semibold">Trạng thái</th>
-                <th className="py-1"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {purchases.map((p) => (
-                <tr key={p.id} className="border-b border-grid last:border-0 text-[13px]">
-                  <td className="py-2 pr-2 text-ink-2">{OWNER_SUPPLY_CATEGORY[p.category]}</td>
-                  <td className="py-2 pr-2 font-semibold">
-                    {p.name}
-                    {p.supplierName && <div className="text-xs text-muted font-normal">{p.supplierName}</div>}
-                  </td>
-                  <td className="py-2 pr-2 text-right money">{fmtVND(Number(p.plannedCost))}</td>
-                  <td className="py-2 pr-2 text-right money font-bold">
-                    {p.actualCost != null ? fmtVND(Number(p.actualCost)) : "—"}
-                  </td>
-                  <td className="py-2 pr-2 money">{fmtDate(p.neededByDate)}</td>
-                  <td className="py-2 pr-2">
-                    <Tag sev={p.status === "INSTALLED" ? "good" : p.status === "PLANNED" ? "neutral" : "warning"}>
-                      {PURCHASE_STATUS[p.status]}
-                    </Tag>
-                  </td>
-                  <td className="py-2 text-right">
-                    <UpdatePurchaseForm itemId={p.id} currentStatus={p.status} plannedCost={Number(p.plannedCost)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </Card>
-
-      {/* Dòng tiền 3: Vật tư hoàn thiện */}
-      <Card title={`Dòng tiền 3 — Vật tư hoàn thiện (kế hoạch ${fmtTr(budget.materialsPlanned)})`}>
-        {vatTuDuAnList.length === 0 ? (
-          <EmptyState title="Chưa có vật tư nào trong dự án" sub="Thêm ở trang Vật tư" />
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Nhóm</th>
-                <th className="py-1 pr-2 font-semibold">Vật tư</th>
-                <th className="py-1 pr-2 font-semibold text-right">Dự kiến</th>
-                <th className="py-1 pr-2 font-semibold text-right">Chốt</th>
-                <th className="py-1 font-semibold">Trạng thái thi công</th>
-              </tr>
-            </thead>
-            <tbody>
-              {vatTuDuAnList.map((v) => {
-                const duKien = tinhThanhTien(
-                  v.khoiLuongDuKien ? Number(v.khoiLuongDuKien) : null,
-                  v.donGiaDuKien ? Number(v.donGiaDuKien) : null,
-                  v.thanhTienDuKien ? Number(v.thanhTienDuKien) : null,
-                );
-                const chot = tinhThanhTien(
-                  v.khoiLuongThucTe ? Number(v.khoiLuongThucTe) : null,
-                  v.donGiaChot ? Number(v.donGiaChot) : null,
-                  v.thanhTienChot ? Number(v.thanhTienChot) : null,
-                );
-                return (
-                  <tr key={v.id.toString()} className="border-b border-grid last:border-0 text-[13px]">
-                    <td className="py-2 pr-2 text-ink-2">{v.vatTu.nhom.tenNhomVatTu}</td>
-                    <td className="py-2 pr-2 font-semibold">{v.vatTu.tenVatTu}</td>
-                    <td className="py-2 pr-2 text-right money">{duKien ? fmtVND(duKien) : "—"}</td>
-                    <td className="py-2 pr-2 text-right money font-bold">{chot ? fmtVND(chot) : "—"}</td>
-                    <td className="py-2">
-                      <Tag
-                        sev={
-                          v.trangThaiThiCong === "da_nghiem_thu"
-                            ? "good"
-                            : v.trangThaiThiCong === "chua_thi_cong"
-                              ? "neutral"
-                              : "warning"
-                        }
-                      >
-                        {VT_TRANG_THAI_THI_CONG[v.trangThaiThiCong]}
-                      </Tag>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
-        )}
-        <p className="text-xs text-muted mt-3 pt-3 border-t border-grid">
-          Xem/sửa chi tiết khối lượng, đơn giá, trạng thái từng vật tư ở{" "}
-          <Link href="/materials" className="text-brand hover:underline font-semibold">trang Vật tư</Link>.
-        </p>
-      </Card>
-
-      {/* Dòng tiền 4: Thiết bị điện tử */}
-      <Card title={`Dòng tiền 4 — Thiết bị điện tử (kế hoạch ${fmtTr(budget.equipmentPlanned)})`}>
-        {thietBiDuAnList.length === 0 ? (
-          <EmptyState title="Chưa có thiết bị nào trong dự án" sub="Thêm ở trang Thiết bị" />
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Nhóm</th>
-                <th className="py-1 pr-2 font-semibold">Thiết bị</th>
-                <th className="py-1 pr-2 font-semibold text-right">Dự kiến</th>
-                <th className="py-1 pr-2 font-semibold text-right">Chốt</th>
-                <th className="py-1 font-semibold">Trạng thái lắp đặt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {thietBiDuAnList.map((tb) => {
-                const duKien = tinhThanhTien(
-                  tb.soLuongDuKien ? Number(tb.soLuongDuKien) : null,
-                  tb.donGiaDuKien ? Number(tb.donGiaDuKien) : null,
-                  tb.thanhTienDuKien ? Number(tb.thanhTienDuKien) : null,
-                );
-                const chot = tinhThanhTien(
-                  tb.soLuongThucTe ? Number(tb.soLuongThucTe) : null,
-                  tb.donGiaChot ? Number(tb.donGiaChot) : null,
-                  tb.thanhTienChot ? Number(tb.thanhTienChot) : null,
-                );
-                return (
-                  <tr key={tb.id} className="border-b border-grid last:border-0 text-[13px]">
-                    <td className="py-2 pr-2 text-ink-2">{tb.thietBi.nhomCap1}</td>
-                    <td className="py-2 pr-2 font-semibold">{tb.thietBi.tenHangMuc}</td>
-                    <td className="py-2 pr-2 text-right money">{duKien ? fmtVND(duKien) : "—"}</td>
-                    <td className="py-2 pr-2 text-right money font-bold">{chot ? fmtVND(chot) : "—"}</td>
-                    <td className="py-2">
-                      <Tag
-                        sev={
-                          tb.trangThaiLapDat === "da_lap_dat"
-                            ? "good"
-                            : tb.trangThaiLapDat === "chua_lap_dat"
-                              ? "neutral"
-                              : "warning"
-                        }
-                      >
-                        {TB_TRANG_THAI_LAP_DAT[tb.trangThaiLapDat]}
-                      </Tag>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          </div>
-        )}
-        <p className="text-xs text-muted mt-3 pt-3 border-t border-grid">
-          Xem/sửa chi tiết số lượng, đơn giá, trạng thái từng thiết bị ở{" "}
-          <Link href="/equipment" className="text-brand hover:underline font-semibold">trang Thiết bị</Link>.
-        </p>
-      </Card>
-
-      {/* Dòng tiền 5: Chi phí phát sinh khác */}
-      <Card title={`Dòng tiền 5 — Chi phí phát sinh khác (kế hoạch ${fmtTr(budget.otherExpensesPlanned)})`}>
-        {otherExpenses.length === 0 ? (
-          <EmptyState title="Chưa có chi phí phát sinh nào" sub="Phí xin phép, bồi dưỡng đội thợ, vận chuyển phát sinh, chi phí không lường trước…" />
-        ) : (
-          <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-[11px] text-muted border-b border-grid">
-                <th className="py-1 pr-2 font-semibold">Danh mục</th>
-                <th className="py-1 pr-2 font-semibold">Nội dung</th>
-                <th className="py-1 pr-2 font-semibold text-right">Dự kiến</th>
-                <th className="py-1 pr-2 font-semibold text-right">Thực tế</th>
-                <th className="py-1 pr-2 font-semibold">Ngày chi</th>
-                <th className="py-1 pr-2 font-semibold">Trả từ TK</th>
-                <th className="py-1 pr-2 font-semibold">Trạng thái</th>
-                <th className="py-1"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {otherExpenses.map((e) => (
-                <tr key={e.id} className="border-b border-grid last:border-0 text-[13px]">
-                  <td className="py-2 pr-2 text-ink-2">{otherExpenseCategoryName(e)}</td>
-                  <td className="py-2 pr-2 font-semibold">
-                    {e.title}
-                    {e.note && <div className="text-xs text-muted font-normal">{e.note}</div>}
-                  </td>
-                  <td className="py-2 pr-2 text-right money">{fmtVND(Number(e.plannedCost))}</td>
-                  <td className="py-2 pr-2 text-right money font-bold">
-                    {e.actualCost != null ? fmtVND(Number(e.actualCost)) : "—"}
-                  </td>
-                  <td className="py-2 pr-2 money">{fmtDate(e.expenseDate)}</td>
-                  <td className="py-2 pr-2 text-ink-2 text-xs">
-                    {e.paidFromAccountId ? bankAccountById.get(e.paidFromAccountId)?.nickname ?? "—" : "—"}
-                  </td>
-                  <td className="py-2 pr-2">
-                    <Tag sev={e.status === "PAID" ? "good" : "neutral"}>
-                      {OTHER_EXPENSE_STATUS[e.status]}
-                    </Tag>
-                  </td>
-                  <td className="py-2 text-right">
-                    <UpdateOtherExpenseForm
-                      item={{
-                        id: e.id,
-                        category: e.category,
-                        categoryLabel: e.categoryLabel,
-                        title: e.title,
-                        plannedCost: Number(e.plannedCost),
-                        actualCost: e.actualCost != null ? Number(e.actualCost) : null,
-                        expenseDate: e.expenseDate ? e.expenseDate.toISOString() : null,
-                        status: e.status,
-                        paidFromAccountId: e.paidFromAccountId,
-                        note: e.note,
-                      }}
-                      bankAccounts={bankAccounts.map((a) => ({
-                        id: a.id,
-                        nickname: a.nickname,
-                        bankName: a.bankName,
-                        accountNumber: a.accountNumber,
-                      }))}
-                    />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          </div>
-        )}
-      </Card>
-    </div>
-  );
+        </details>)}
+        <details id="cashflow-other-expenses" className="scroll-mt-4 rounded-md border border-grid target:border-brand" open>
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-3">
+            <span className="size-2.5 rounded-[2px] bg-[var(--critical)]" />
+            <strong>Phát sinh khác</strong>
+            <span className="text-xs text-muted">{otherExpenses.length} khoản</span>
+            <span className="ml-auto text-right text-xs text-muted max-sm:w-full max-sm:text-left">
+              Kế hoạch <span className="money font-semibold text-ink-2">{fmtVND(otherEstimated)}</span>
+              <span className="mx-1.5">·</span>Actual <span className="money font-semibold text-ink-2">{fmtVND(otherActual)}</span>
+              <span className="mx-1.5">·</span>Cần trả <span className="money font-bold" style={{ color: otherRemaining < 0 ? "var(--critical)" : "var(--good-text)" }}>{otherRemaining < 0 ? "Vượt " : ""}{fmtVND(Math.abs(otherRemaining))}</span>
+            </span>
+          </summary>
+          <div className="mx-2 mb-2 overflow-x-auto rounded-md border border-grid"><table className="w-full min-w-[820px] table-fixed">
+            <PaymentColumns expenses />
+            <tbody>{otherExpenses.map((expense) => <tr key={expense.id} className="border-b border-grid last:border-0 text-[13px]">
+              <td className="px-3 py-2 font-semibold [overflow-wrap:anywhere]">{expense.title}{expense.note && <div className="text-xs font-normal text-muted">{expense.note}</div>}</td>
+              <td className="px-3 py-2 text-right money whitespace-nowrap">{fmtVND(Number(expense.plannedCost))}</td>
+              <td className="px-3 py-2 text-right money whitespace-nowrap">{expense.actualCost == null ? "—" : fmtVND(Number(expense.actualCost))}</td>
+              <td className="px-3 py-2 text-center money whitespace-nowrap text-muted">{fmtDate(expense.expenseDate)}</td>
+              <td className="px-3 py-2">{OTHER_EXPENSE_STATUS[expense.status]}</td>
+              <td className="py-2 pr-3 text-right"><UpdateOtherExpenseForm item={{
+                id: expense.id,
+                category: expense.category,
+                categoryLabel: expense.categoryLabel,
+                title: expense.title,
+                plannedCost: Number(expense.plannedCost),
+                actualCost: expense.actualCost == null ? null : Number(expense.actualCost),
+                expenseDate: expense.expenseDate?.toISOString() ?? null,
+                status: expense.status,
+                paidFromAccountId: expense.paidFromAccountId,
+                note: expense.note,
+              }} bankAccounts={bankAccounts} /></td>
+            </tr>)}</tbody>
+          </table></div>
+        </details>
+      </div>}
+    </Card>
+  </div>;
 }

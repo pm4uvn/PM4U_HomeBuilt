@@ -11,7 +11,7 @@ import { BankNameInput } from "@/components/BankNameInput";
 import { fmtDate, fmtVND } from "@/lib/format";
 import {
   VENDOR_TYPE, PENALTY_TYPE, PENALTY_PARTY, PENALTY_BASIS, DISCOUNT_TYPE, VARIATION_REASON, DOC_TYPE, PAYMENT_STATUS,
-  CONTRACT_STATUS,
+  CONTRACT_STATUS, CONTRACT_CATEGORY,
 } from "@/lib/labels";
 import {
   createProject, createVendor, updateVendor, deleteVendor, createContract, updateContract, deleteContract,
@@ -311,6 +311,9 @@ export function CreateContractForm({
               ))}
             </Select>
           </Field>
+          <Field label="Loại hợp đồng *">
+            <Select name="category" required defaultValue="FINISHING">{opts(CONTRACT_CATEGORY)}</Select>
+          </Field>
           <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
             <Field label="Số HĐ *"><Input name="code" required placeholder="HĐ-2026-001" /></Field>
             <Field label="Trạng thái">
@@ -341,7 +344,7 @@ export function EditContractForm({
   vendors,
 }: {
   contract: {
-    id: string; vendorId: string; code: string; title: string; status: string;
+    id: string; vendorId: string; code: string; title: string; category: string; status: string;
     contractValue: number; vatRate: number; retentionPct: number;
     signedDate: string | null; startDate: string | null; plannedEndDate: string | null;
   };
@@ -359,6 +362,9 @@ export function EditContractForm({
                 <option key={v.id} value={v.id}>{v.name} ({VENDOR_TYPE[v.type]})</option>
               ))}
             </Select>
+          </Field>
+          <Field label="Loại hợp đồng *">
+            <Select name="category" required defaultValue={contract.category}>{opts(CONTRACT_CATEGORY)}</Select>
           </Field>
           <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
             <Field label="Số HĐ *"><Input name="code" required defaultValue={contract.code} /></Field>
@@ -1260,6 +1266,7 @@ export type ContractListRow = {
   vendorId: string;
   code: string;
   title: string;
+  category: string;
   vendorName: string;
   vendorType: string;
   contractValue: number;
@@ -1275,10 +1282,29 @@ export type ContractListRow = {
   startDate: string | null;
   plannedEndDate: string | null;
   status: string;
+  isMaterialSupply: boolean;
   stages: ContractPaymentStageRow[];
 };
 
-const CONTRACT_ROW_COLS = 8;
+const CONTRACT_ROW_COLS = 9;
+
+const CONTRACT_CATEGORY_STYLE: Record<string, string> = {
+  DESIGN: "bg-[#7c3aed] text-white",
+  ROUGH: "bg-warn text-[#5b3c00]",
+  FINISHING: "bg-brand text-white",
+  INTERIOR: "bg-good text-white",
+  ELECTRONICS: "bg-serious text-white",
+  OTHER: "bg-grid text-ink-2",
+};
+
+function ContractCategoryBadge({ category }: { category?: string }) {
+  const safeCategory = category && CONTRACT_CATEGORY[category] ? category : "OTHER";
+  return (
+    <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap ${CONTRACT_CATEGORY_STYLE[safeCategory]}`}>
+      {CONTRACT_CATEGORY[safeCategory]}
+    </span>
+  );
+}
 
 /** 1 dòng hợp đồng trong bảng danh sách; khi xổ "Các đợt" thì thêm 1 dòng riêng trải hết bảng bên dưới, không nhét vào 1 ô */
 export function ContractRow({
@@ -1298,6 +1324,14 @@ export function ContractRow({
             {c.code}
           </Link>
           <div className="text-muted text-xs">{c.title}</div>
+          {c.isMaterialSupply && (
+            <div className="mt-1">
+              <Tag sev="good">Tính ở Dòng tiền 1</Tag>
+            </div>
+          )}
+        </td>
+        <td className="py-2.5 pr-2">
+          <ContractCategoryBadge category={c.category} />
         </td>
         <td className="py-2.5 pr-2">
           {c.vendorName}
@@ -1317,6 +1351,11 @@ export function ContractRow({
           ) : (
             <div className="text-muted text-xs font-normal">
               ({fmtVND(c.contractValue)} + VAT {c.vatRate}%)
+            </div>
+          )}
+          {c.isMaterialSupply && (
+            <div className="text-xs font-normal text-muted">
+              Dòng tiền 2 chỉ đối chiếu plan/actual vật tư, không cộng tổng
             </div>
           )}
         </td>
@@ -1361,6 +1400,7 @@ export function ContractRow({
               vendorId: c.vendorId,
               code: c.code,
               title: c.title,
+              category: c.category,
               status: c.status,
               contractValue: c.contractValue,
               vatRate: c.vatRate,
@@ -1398,5 +1438,208 @@ export function ContractRow({
         </tr>
       )}
     </Fragment>
+  );
+}
+
+export function ContractCategoryTable({
+  rows,
+  vendors,
+}: {
+  rows: ContractListRow[];
+  vendors: { id: string; name: string; type: string }[];
+}) {
+  const [category, setCategory] = useState("ALL");
+  const [keyword, setKeyword] = useState("");
+  const [vendorId, setVendorId] = useState("ALL");
+  const [valueRange, setValueRange] = useState("ALL");
+  const [paymentState, setPaymentState] = useState("ALL");
+  const [stageState, setStageState] = useState("ALL");
+  const [completionState, setCompletionState] = useState("ALL");
+  const [contractStatus, setContractStatus] = useState("ALL");
+  const categories = ["DESIGN", "ROUGH", "FINISHING", "INTERIOR", "ELECTRONICS", "OTHER"];
+  const normalizedKeyword = keyword.trim().toLocaleLowerCase("vi");
+  const now = new Date();
+  const next30Days = new Date(now);
+  next30Days.setDate(next30Days.getDate() + 30);
+
+  const rowsMatchingOtherFilters = rows.filter((row) => {
+    const searchable = `${row.code} ${row.title} ${row.vendorName}`.toLocaleLowerCase("vi");
+    if (normalizedKeyword && !searchable.includes(normalizedKeyword)) return false;
+    if (vendorId !== "ALL" && row.vendorId !== vendorId) return false;
+    if (contractStatus !== "ALL" && row.status !== contractStatus) return false;
+
+    if (valueRange === "UNDER_50" && row.valueWithVat >= 50_000_000) return false;
+    if (valueRange === "50_200" && (row.valueWithVat < 50_000_000 || row.valueWithVat >= 200_000_000)) return false;
+    if (valueRange === "200_500" && (row.valueWithVat < 200_000_000 || row.valueWithVat >= 500_000_000)) return false;
+    if (valueRange === "OVER_500" && row.valueWithVat < 500_000_000) return false;
+
+    const fullyPaid = row.valueWithVat > 0 && row.totalPaid >= row.valueWithVat - 1;
+    if (paymentState === "UNPAID" && row.totalPaid > 0) return false;
+    if (paymentState === "PARTIAL" && (row.totalPaid <= 0 || fullyPaid)) return false;
+    if (paymentState === "PAID" && !fullyPaid) return false;
+
+    if (stageState === "NONE" && row.totalStagesCount > 0) return false;
+    if (stageState === "OPEN" && (row.totalStagesCount === 0 || row.paidStagesCount >= row.totalStagesCount)) return false;
+    if (stageState === "PAID" && (row.totalStagesCount === 0 || row.paidStagesCount < row.totalStagesCount)) return false;
+
+    const plannedEnd = row.plannedEndDate ? new Date(row.plannedEndDate) : null;
+    if (completionState === "NONE" && plannedEnd) return false;
+    if (completionState === "OVERDUE" && (!plannedEnd || plannedEnd >= now || row.status === "COMPLETED")) return false;
+    if (completionState === "NEXT_30" && (!plannedEnd || plannedEnd < now || plannedEnd > next30Days)) return false;
+    if (completionState === "COMPLETED" && row.status !== "COMPLETED") return false;
+    return true;
+  });
+  const visibleRows = rowsMatchingOtherFilters.filter(
+    (row) => category === "ALL" || (row.category || "OTHER") === category,
+  );
+  const hasFilters = category !== "ALL" || keyword !== "" || vendorId !== "ALL" || valueRange !== "ALL"
+    || paymentState !== "ALL" || stageState !== "ALL" || completionState !== "ALL" || contractStatus !== "ALL";
+
+  const resetFilters = () => {
+    setCategory("ALL");
+    setKeyword("");
+    setVendorId("ALL");
+    setValueRange("ALL");
+    setPaymentState("ALL");
+    setStageState("ALL");
+    setCompletionState("ALL");
+    setContractStatus("ALL");
+  };
+
+  const filterControlClass = "h-8 w-full min-w-[110px] rounded-md border border-grid bg-page px-2 text-[11px] text-ink outline-none focus:border-brand";
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap gap-2" role="tablist" aria-label="Lọc hợp đồng theo loại">
+        {["ALL", ...categories].map((value) => {
+          const count = value === "ALL"
+            ? rowsMatchingOtherFilters.length
+            : rowsMatchingOtherFilters.filter((row) => (row.category || "OTHER") === value).length;
+          const label = value === "ALL" ? "Tất cả" : CONTRACT_CATEGORY[value];
+          return (
+            <button
+              key={value}
+              type="button"
+              role="tab"
+              aria-selected={category === value}
+              onClick={() => setCategory(value)}
+              className={`rounded-md border px-3 py-1.5 text-xs font-semibold ${
+                category === value
+                  ? "border-brand bg-brand text-white"
+                  : "border-grid bg-page text-ink-2 hover:border-baseline hover:text-ink"
+              }`}
+            >
+              {label} <span className={category === value ? "text-white/80" : "text-muted"}>({count})</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mb-2 flex items-center justify-between gap-3 text-xs text-muted">
+        <span>Hiển thị <b className="text-ink">{visibleRows.length}</b> / {rows.length} hợp đồng</span>
+        {hasFilters && (
+          <button type="button" onClick={resetFilters} className="font-semibold text-brand hover:underline">
+            Xóa bộ lọc
+          </button>
+        )}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[1180px]">
+            <thead>
+              <tr className="text-left text-[11px] text-muted border-b border-grid">
+                <th className="py-1 pr-2 font-semibold">Số HĐ</th>
+                <th className="py-1 pr-2 font-semibold">Loại</th>
+                <th className="py-1 pr-2 font-semibold">Nhà thầu</th>
+                <th className="py-1 pr-2 font-semibold text-right">Giá trị (gồm VAT)</th>
+                <th className="py-1 pr-2 font-semibold text-right">Đã thanh toán</th>
+                <th className="py-1 pr-2 font-semibold">Các đợt</th>
+                <th className="py-1 pr-2 font-semibold">Hoàn thành</th>
+                <th className="py-1 pr-2 font-semibold">Trạng thái</th>
+                <th className="py-1 font-semibold" />
+              </tr>
+              <tr className="border-b border-grid align-top">
+                <th className="py-2 pr-2">
+                  <input
+                    value={keyword}
+                    onChange={(event) => setKeyword(event.target.value)}
+                    className={filterControlClass}
+                    placeholder="Số HĐ hoặc tên..."
+                    aria-label="Lọc theo số hoặc tên hợp đồng"
+                  />
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={category} onChange={(event) => setCategory(event.target.value)} className={filterControlClass} aria-label="Lọc loại hợp đồng">
+                    <option value="ALL">Tất cả loại</option>
+                    {categories.map((value) => <option key={value} value={value}>{CONTRACT_CATEGORY[value]}</option>)}
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={vendorId} onChange={(event) => setVendorId(event.target.value)} className={filterControlClass} aria-label="Lọc nhà thầu">
+                    <option value="ALL">Tất cả nhà thầu</option>
+                    {vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={valueRange} onChange={(event) => setValueRange(event.target.value)} className={filterControlClass} aria-label="Lọc theo giá trị hợp đồng">
+                    <option value="ALL">Mọi giá trị</option>
+                    <option value="UNDER_50">Dưới 50 triệu</option>
+                    <option value="50_200">50–200 triệu</option>
+                    <option value="200_500">200–500 triệu</option>
+                    <option value="OVER_500">Từ 500 triệu</option>
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={paymentState} onChange={(event) => setPaymentState(event.target.value)} className={filterControlClass} aria-label="Lọc tình trạng thanh toán">
+                    <option value="ALL">Mọi thanh toán</option>
+                    <option value="UNPAID">Chưa thanh toán</option>
+                    <option value="PARTIAL">Thanh toán một phần</option>
+                    <option value="PAID">Đã thanh toán đủ</option>
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={stageState} onChange={(event) => setStageState(event.target.value)} className={filterControlClass} aria-label="Lọc các đợt thanh toán">
+                    <option value="ALL">Mọi đợt</option>
+                    <option value="NONE">Chưa chia đợt</option>
+                    <option value="OPEN">Còn đợt chưa trả</option>
+                    <option value="PAID">Tất cả đợt đã trả</option>
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={completionState} onChange={(event) => setCompletionState(event.target.value)} className={filterControlClass} aria-label="Lọc ngày hoàn thành">
+                    <option value="ALL">Mọi thời hạn</option>
+                    <option value="OVERDUE">Đã quá hạn</option>
+                    <option value="NEXT_30">Trong 30 ngày tới</option>
+                    <option value="NONE">Chưa có ngày</option>
+                    <option value="COMPLETED">Đã hoàn thành</option>
+                  </select>
+                </th>
+                <th className="py-2 pr-2">
+                  <select value={contractStatus} onChange={(event) => setContractStatus(event.target.value)} className={filterControlClass} aria-label="Lọc trạng thái hợp đồng">
+                    <option value="ALL">Mọi trạng thái</option>
+                    {Object.entries(CONTRACT_STATUS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </th>
+                <th className="py-2 text-right">
+                  {hasFilters && (
+                    <button type="button" onClick={resetFilters} className="h-8 whitespace-nowrap rounded-md border border-grid px-2 text-[11px] font-semibold text-brand hover:border-brand">
+                      Đặt lại
+                    </button>
+                  )}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {visibleRows.length === 0 ? (
+                <tr>
+                  <td colSpan={CONTRACT_ROW_COLS} className="py-10 text-center text-sm text-muted">
+                    Không có hợp đồng phù hợp với bộ lọc
+                  </td>
+                </tr>
+              ) : visibleRows.map((row) => <ContractRow key={row.id} c={row} vendors={vendors} />)}
+            </tbody>
+        </table>
+      </div>
+    </div>
   );
 }

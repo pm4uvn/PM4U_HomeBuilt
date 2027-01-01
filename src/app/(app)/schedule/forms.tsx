@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { useActionState, useRef, useState, useTransition } from "react";
 import { ModalButton } from "@/components/Modal";
-import { PreviewButton } from "@/components/FilePreview";
+import { PreviewButton, PreviewTile } from "@/components/FilePreview";
 import { EntityFiles } from "@/components/Attachments";
 import { Button, Field, Input, Select, Textarea, Tag, Card } from "@/components/ui";
 import { PHASE_TYPE, INSPECTION_METHOD, WEATHER, MILESTONE_STATUS, INSPECTION_RESULT, DAILY_LOG_WORK_TYPE } from "@/lib/labels";
@@ -824,9 +824,7 @@ const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢"];
 
 /**
  * Thanh cảm xúc + bình luận kiểu Facebook cho 1 việc trong nhật ký — cập nhật trạng thái/tiến độ
- * qua trao đổi ngắn thay vì phải sửa lại field cứng. "Realtime" bằng polling nhẹ (router.refresh()
- * mỗi 5s) CHỈ khi khung bình luận đang mở — không thêm hạ tầng WebSocket/Supabase Realtime cho 1
- * tính năng phụ, đơn giản và đủ dùng cho vài người dùng cùng dự án.
+ * qua trao đổi ngắn thay vì phải sửa lại field cứng.
  */
 /**
  * Bình luận + cảm xúc kiểu Facebook — dùng chung cho MỌI nguồn trong "Việc cần làm" (Nhật ký, WBS
@@ -876,12 +874,6 @@ export function TodoDiscussion({
       setSending(false);
     }
   }
-
-  useEffect(() => {
-    if (!open) return;
-    const id = setInterval(() => router.refresh(), 5000);
-    return () => clearInterval(id);
-  }, [open, router]);
 
   const reactionMap = new Map(reactions.map((r) => [r.emoji, r]));
   const myReaction = reactions.find((r) => r.reactedByMe);
@@ -959,8 +951,7 @@ export function TodoDiscussion({
                         siblings={c.photos!.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                         index={i}
                       >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={p.url} alt={p.title} className="w-10 h-10 object-cover rounded border border-line cursor-pointer" />
+                        <PreviewTile title={p.title} size="sm" />
                       </PreviewButton>
                       <button
                         type="button"
@@ -1176,8 +1167,7 @@ export function DailyLogPhotos({
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line cursor-pointer" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
               <button
                 type="button"
@@ -1248,8 +1238,7 @@ export function MilestoneTaskPhotos({
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line cursor-pointer" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
               <button
                 type="button"
@@ -1319,8 +1308,7 @@ export function MilestoneChecklistItemPhotos({
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line cursor-pointer" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
               <button
                 type="button"
@@ -1390,8 +1378,7 @@ export function MilestonePhotos({
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line cursor-pointer" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
               <button
                 type="button"
@@ -1463,8 +1450,7 @@ export function DailyLogItemPhotos({
             siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
             index={i}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.url} alt={p.title} className="w-10 h-10 object-cover rounded border border-line cursor-pointer" />
+            <PreviewTile title={p.title} size="sm" />
           </PreviewButton>
           <button
             type="button"
@@ -1576,7 +1562,7 @@ export function VoiceNotes({
           {notes.map((n) => (
             <div key={n.id} className="flex items-center gap-2 group">
               {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-              <audio controls src={n.url} className="h-8" style={{ maxWidth: 240 }} />
+              <audio controls preload="none" src={n.url} className="h-8" style={{ maxWidth: 240 }} />
               <button
                 type="button"
                 onClick={() => { if (confirm(`Xóa bản ghi âm "${n.title}"?`)) onDelete(n.id); }}

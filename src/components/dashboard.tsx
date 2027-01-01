@@ -96,7 +96,7 @@ export function ProgressGauge({ progress }: { progress: DashboardData["progress"
 /* ---------- Ngân sách ---------- */
 export function BudgetCard({ budget }: { budget: DashboardData["budget"] }) {
   const p1 = Math.min(100, (budget.contractorPaid / budget.planned) * 100);
-  const p2 = Math.min(100 - p1, (budget.ownerPaid / budget.planned) * 100);
+  const p2 = Math.min(100 - p1, (budget.interiorSpent / budget.planned) * 100);
   return (
     <Card title="Ngân sách">
       <div className="text-2xl font-bold money">
@@ -117,7 +117,7 @@ export function BudgetCard({ budget }: { budget: DashboardData["budget"] }) {
         </span>
         <span>
           <span className="inline-block w-2.5 h-2.5 rounded mr-1 align-[-1px]" style={{ background: "var(--seq-150)" }} />
-          CĐT mua {fmtTr(budget.ownerPaid)}
+          Nội thất {fmtTr(budget.interiorSpent)}
         </span>
       </div>
       {budget.approvedVariations !== 0 && (

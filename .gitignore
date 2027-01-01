@@ -4,9 +4,11 @@ next-env.d.ts
 .env
 .env.*
 !.env.example
+!.env.docker.example
 dist/
 *.log
 *.tsbuildinfo
+backups/
 
 # Dữ liệu cá nhân thật (địa chỉ, tên, SĐT chủ nhà) — không đưa lên Git
 HomeBuild_PM_database_vat_tu_hoan_thien_import.xlsx
@@ -22,3 +24,5 @@ BẢNG GIÁ/
 
 .vercel
 .env*
+!.env.example
+!.env.docker.example

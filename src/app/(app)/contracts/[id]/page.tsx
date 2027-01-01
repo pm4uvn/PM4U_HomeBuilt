@@ -5,13 +5,14 @@ import { requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getNextDisbursement } from "@/services/disbursement.service";
 import { syncStagesWithApprovedMilestones } from "@/services/milestone.service";
+import { isMaterialSupplyContract } from "@/lib/cashflow-classification";
 import { getSignedUrl } from "@/lib/storage";
 import { computeStageGrossAmount } from "@/lib/payment-calc";
 import { Card, Tag, StatusPill, EmptyState } from "@/components/ui";
 import { PreviewButton } from "@/components/FilePreview";
 import { fmtVND, fmtDate } from "@/lib/format";
 import {
-  VENDOR_TYPE, CONTRACT_STATUS, PAYMENT_STATUS, PENALTY_TYPE, PENALTY_PARTY, PENALTY_BASIS,
+  VENDOR_TYPE, CONTRACT_STATUS, CONTRACT_CATEGORY, PAYMENT_STATUS, PENALTY_TYPE, PENALTY_PARTY, PENALTY_BASIS,
   DISCOUNT_TYPE, VARIATION_REASON, VARIATION_STATUS, MILESTONE_STATUS, DOC_TYPE,
 } from "@/lib/labels";
 import {
@@ -121,6 +122,12 @@ export default async function ContractDetailPage({
     0,
   );
   const stagePercentTotal = contract.paymentStages.reduce((s, p) => s + Number(p.percent), 0);
+  const contractValueWithVat = value * (1 + Number(contract.vatRate) / 100);
+  const displayedContractTotal =
+    contract.paymentStages.length > 0 && stagePercentTotal < 99.99
+      ? totalFromStages
+      : contractValueWithVat;
+  const isMaterialSupply = isMaterialSupplyContract(contract);
 
   return (
     <div className="space-y-3">
@@ -130,6 +137,7 @@ export default async function ContractDetailPage({
         <Tag sev={contract.status === "IN_PROGRESS" ? "good" : "neutral"}>
           {CONTRACT_STATUS[contract.status]}
         </Tag>
+        <Tag sev="neutral">{CONTRACT_CATEGORY[contract.category]}</Tag>
         <div className="ml-auto">
           <EditContractForm
             contract={{
@@ -137,6 +145,7 @@ export default async function ContractDetailPage({
               vendorId: contract.vendorId,
               code: contract.code,
               title: contract.title,
+              category: contract.category,
               status: contract.status,
               contractValue: Number(contract.contractValue),
               vatRate: Number(contract.vatRate),
@@ -150,6 +159,13 @@ export default async function ContractDetailPage({
         </div>
       </header>
 
+      {isMaterialSupply && (
+        <div className="rounded-lg border border-line bg-page px-3 py-2 text-sm text-ink-2">
+          <b className="text-ink">Hợp đồng thi công/cung ứng hoàn thiện.</b>{" "}
+          Toàn bộ các đợt thanh toán của hợp đồng được tính ở Dòng tiền 1. Dòng tiền 2 — Vật tư hoàn thiện chỉ dùng đối chiếu plan/actual và chênh lệch giá, không cộng thêm vào tổng ngân sách.
+        </div>
+      )}
+
       {/* Thông tin chung */}
       <div className="grid grid-cols-2 gap-3 max-lg:grid-cols-1">
         <Card title="Thông tin hợp đồng">
@@ -162,12 +178,13 @@ export default async function ContractDetailPage({
               <div className="flex justify-between"><dt className="text-muted">Địa chỉ</dt><dd>{contract.vendor.address}</dd></div>
             )}
             <div className="flex justify-between"><dt className="text-muted">Nội dung</dt><dd>{contract.title}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Loại hợp đồng</dt><dd>{CONTRACT_CATEGORY[contract.category]}</dd></div>
             <div className="flex justify-between"><dt className="text-muted">Giá trị (trước VAT)</dt><dd className="font-bold money">{fmtVND(value)}</dd></div>
             <div className="flex justify-between"><dt className="text-muted">VAT / Giữ bảo hành</dt><dd className="money">{Number(contract.vatRate)}% / {Number(contract.retentionPct)}%</dd></div>
             <div className="flex justify-between">
-              <dt className="text-muted">Tổng giá trị (đã gồm VAT{contract.paymentStages.length > 0 ? " — tổng đợt TT" : ""})</dt>
+              <dt className="text-muted">Tổng giá trị (đã gồm VAT)</dt>
               <dd className="font-bold money" style={{ color: "var(--good-text)" }}>
-                {fmtVND(Math.round(contract.paymentStages.length > 0 ? totalFromStages : value * (1 + Number(contract.vatRate) / 100)))}
+                {fmtVND(Math.round(displayedContractTotal))}
               </dd>
             </div>
             {contract.paymentStages.length > 0 && stagePercentTotal < 99.99 && (

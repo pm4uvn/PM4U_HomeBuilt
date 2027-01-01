@@ -258,6 +258,7 @@ model Contract {
   vendor          Vendor   @relation(fields: [vendorId], references: [id])
   code            String   // số HĐ
   title           String
+  category        ContractCategory @default(OTHER)
   contractValue   Decimal  @db.Decimal(18, 0) // giá trị trước VAT
   vatRate         Decimal  @db.Decimal(5, 2) @default(8) // %
   retentionPct    Decimal  @db.Decimal(5, 2) @default(5) // % giữ lại bảo hành
@@ -279,6 +280,15 @@ model Contract {
   dailyLogItems   DailyLogItem[] // các việc trong nhật ký gắn trực tiếp với hợp đồng này
 
   @@unique([projectId, code])
+}
+
+enum ContractCategory {
+  DESIGN      // Thiết kế kiến trúc, kỹ thuật, nội thất
+  ROUGH       // Thi công thô, ép cọc, kết cấu
+  FINISHING   // Hoàn thiện và vật tư gắn liền
+  INTERIOR    // Thi công/cung cấp nội thất
+  ELECTRONICS // Điện máy, thiết bị điện tử
+  OTHER       // Thiết kế và hợp đồng đặc biệt
 }
 
 enum ContractStatus {
@@ -467,6 +477,63 @@ model OwnerPurchaseItem {
   deliveredAt  DateTime?
   status       PurchaseStatus @default(PLANNED)
   documents    Document[] // hóa đơn, ảnh hàng về
+}
+
+// --- Danh mục tham khảo nội thất: so sánh báo giá Cát Nghi với benchmark web ---
+model InteriorBenchmarkSource {
+  code          String   @id
+  label         String
+  lowPrice      Decimal? @db.Decimal(18, 0)
+  highPrice     Decimal? @db.Decimal(18, 0)
+  unit          String?
+  source1Name   String?
+  source1Url    String?
+  source2Name   String?
+  source2Url    String?
+  accessedAt    DateTime?
+  note          String?
+  items         InteriorReferenceItem[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model InteriorReferenceItem {
+  id                    String   @id @default(cuid())
+  sourceRowId           Int      @unique
+  floor                 String
+  space                 String
+  boqCode               String?
+  itemName              String
+  dimensions            String?
+  materialConfig        String?
+  unit                  String?
+  quantity              Decimal? @db.Decimal(12, 2)
+  catNghiUnitPrice      Decimal? @db.Decimal(18, 0)
+  catNghiAmount         Decimal  @db.Decimal(18, 0) @default(0)
+  benchmarkCode         String?
+  benchmark             InteriorBenchmarkSource? @relation(fields: [benchmarkCode], references: [code])
+  webLowPrice           Decimal? @db.Decimal(18, 0)
+  webHighPrice          Decimal? @db.Decimal(18, 0)
+  webUnit               String?
+  webMidPrice           Decimal? @db.Decimal(18, 0)
+  varianceVsMid         Decimal? @db.Decimal(12, 6)
+  varianceVsMarketHigh  Decimal? @db.Decimal(12, 6)
+  savingsToMarketHigh   Decimal? @db.Decimal(18, 0)
+  assessment            String?
+  confidence            String?
+  comparisonNote        String?
+  source1Name           String?
+  source1Url            String?
+  source2Name           String?
+  source2Url            String?
+  action                String?
+  active                Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([floor, space])
+  @@index([assessment])
+  @@index([benchmarkCode])
 }
 
 enum OwnerSupplyCategory {

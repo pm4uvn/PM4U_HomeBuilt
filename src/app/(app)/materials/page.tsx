@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getDefaultProject } from "@/services/dashboard.service";
 import { Card, EmptyState } from "@/components/ui";
 import { fmtVND } from "@/lib/format";
+import { isInThietThachMaterialContract } from "@/lib/thiet-thach-material-scope";
 import { MaterialsTabs } from "./MaterialsTabs";
 import {
   AddVatTuDuAnForm, BudgetAllocationChart, MaterialsGroupedList, type VatTuDuAnRow,
@@ -11,8 +12,7 @@ import {
 
 export const dynamic = "force-dynamic";
 
-const THIET_THACH_SUPPLIER_CODE = "NCC_THIET_THACH";
-const THIET_THACH_QUOTE_TOTAL = 710_600_000;
+const THIET_THACH_QUOTE_TOTAL = 634_800_000;
 
 export default async function MaterialsPage() {
   await requireUser();
@@ -67,6 +67,7 @@ export default async function MaterialsPage() {
   const allRows: VatTuDuAnRow[] = vatTuDuAnList.map((r) => ({
     id: r.id.toString(),
     maVatTu: r.vatTu.maVatTu,
+    coGiaThietThach: r.vatTu.donGiaThietThach != null,
     tenVatTu: r.vatTu.tenVatTu,
     tenNhomVatTu: r.vatTu.nhom.tenNhomVatTu,
     khuVucSuDung: r.khuVucSuDung,
@@ -108,9 +109,13 @@ export default async function MaterialsPage() {
       : null,
     congViec: r.congViec.map((c) => ({ id: c.id.toString(), tenCongViec: c.tenCongViec, trangThai: c.trangThai })),
   }));
-  const thietThachRows = allRows.filter((r) => r.nhaCungCap?.maNhaCungCap === THIET_THACH_SUPPLIER_CODE);
-  const rows = thietThachRows.length > 0 ? thietThachRows : allRows;
-  const legacyRows = thietThachRows.length > 0 ? allRows.filter((r) => r.nhaCungCap?.maNhaCungCap !== THIET_THACH_SUPPLIER_CODE) : [];
+  // Phạm vi báo giá thuộc về vật tư, không thuộc về NCC đang được chọn. Nếu lọc theo
+  // NCC Thiết Thạch thì item sẽ biến mất ngay khi người dùng đổi sang NCC thực tế.
+  const quotedRows = allRows.filter((r) => r.coGiaThietThach);
+  const contractRows = quotedRows.filter((r) => isInThietThachMaterialContract(r.maVatTu));
+  const outOfContractRows = quotedRows.filter((r) => !isInThietThachMaterialContract(r.maVatTu));
+  const rows = quotedRows.length > 0 ? contractRows : allRows;
+  const legacyRows = quotedRows.length > 0 ? allRows.filter((r) => !r.coGiaThietThach) : [];
 
   const catalog: CatalogItemForForm[] = catalogList.map((v) => ({
     id: v.id.toString(),
@@ -128,7 +133,7 @@ export default async function MaterialsPage() {
   }));
 
   const tongDaPhanBo = rows.reduce((s, r) => s + (r.thanhTienDuKien ?? 0), 0);
-  const tongDuKien = thietThachRows.length > 0 ? THIET_THACH_QUOTE_TOTAL : tongDaPhanBo;
+  const tongDuKien = quotedRows.length > 0 ? THIET_THACH_QUOTE_TOTAL : tongDaPhanBo;
   const chuaPhanBo = Math.max(0, tongDuKien - tongDaPhanBo);
   const tongChot = rows.reduce((s, r) => s + (r.thanhTienChot ?? 0), 0);
 
@@ -186,10 +191,11 @@ export default async function MaterialsPage() {
       <div className="grid grid-cols-3 gap-3 max-lg:grid-cols-2 max-sm:grid-cols-1">
         <Card title="Tổng dự kiến">
           <p className="text-lg font-bold money">{fmtVND(tongDuKien)}</p>
-          {thietThachRows.length > 0 && (
+          {quotedRows.length > 0 && (
             <p className="text-xs text-muted mt-1">
               Báo giá Thiết Thạch · đã phân bổ {fmtVND(tongDaPhanBo)}
               {chuaPhanBo > 0 ? ` · chưa phân bổ ${fmtVND(chuaPhanBo)}` : ""}
+              {outOfContractRows.length > 0 ? ` · trừ ${outOfContractRows.length} dòng ngoài HĐ` : ""}
               {legacyRows.length > 0 ? ` · ẩn ${legacyRows.length} dòng Cát Nghi cũ` : ""}
             </p>
           )}

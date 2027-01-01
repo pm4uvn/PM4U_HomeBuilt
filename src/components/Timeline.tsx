@@ -6,7 +6,7 @@
  * kỳ service nội bộ nào (giữ an toàn khi render ở route public không đăng nhập).
  */
 import { Card } from "@/components/ui";
-import { PreviewButton } from "@/components/FilePreview";
+import { PreviewButton, PreviewTile } from "@/components/FilePreview";
 import { fmtDate } from "@/lib/format";
 import type { ProjectTimeline, TimelineMilestone } from "@/services/timeline.service";
 
@@ -59,8 +59,7 @@ function MilestoneCard({ m, status }: { m: TimelineMilestone; status: "done" | "
               siblings={m.photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
               index={i}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.url} alt={p.title} className="w-full aspect-square object-cover rounded-lg border border-line hover:opacity-80" />
+              <PreviewTile title={p.title} size="fill" />
             </PreviewButton>
           ))}
         </div>

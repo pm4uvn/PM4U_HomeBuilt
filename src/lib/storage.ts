@@ -2,6 +2,12 @@ import { createClient } from "@supabase/supabase-js";
 
 export const DOCUMENTS_BUCKET = "documents";
 
+type SignedUrlCacheEntry = { url: string; expiresAt: number };
+
+const signedUrlCache = new Map<string, SignedUrlCacheEntry>();
+const SIGNED_URL_TTL_SECONDS = 3600;
+const SIGNED_URL_CACHE_MS = 55 * 60 * 1000;
+
 /** Client Supabase với service key — CHỈ dùng server-side (upload/signed URL) */
 export function getServiceClient() {
   const key = process.env.SUPABASE_SERVICE_KEY;
@@ -51,12 +57,17 @@ export async function uploadToStorage(file: File, projectId: string): Promise<st
   return path;
 }
 
-/** Tạo signed URL xem/tải file (private bucket), hết hạn sau 1 giờ */
+/** Tạo signed URL xem/tải file (private bucket), hết hạn sau 1 giờ; cache ngắn để tránh gọi Storage lặp lại khi route dynamic render lại */
 export async function getSignedUrl(path: string): Promise<string | null> {
+  const cached = signedUrlCache.get(path);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
   const client = getServiceClient();
   if (!client) return null;
-  const { data } = await client.storage.from(DOCUMENTS_BUCKET).createSignedUrl(path, 3600);
-  return data?.signedUrl ?? null;
+  const { data } = await client.storage.from(DOCUMENTS_BUCKET).createSignedUrl(path, SIGNED_URL_TTL_SECONDS);
+  const url = data?.signedUrl ?? null;
+  if (url) signedUrlCache.set(path, { url, expiresAt: Date.now() + SIGNED_URL_CACHE_MS });
+  return url;
 }
 
 /** Xóa file khỏi storage — dùng khi xóa 1 Document, tránh để lại file mồ côi trong bucket */
@@ -64,4 +75,5 @@ export async function removeFromStorage(path: string): Promise<void> {
   const client = getServiceClient();
   if (!client) return;
   await client.storage.from(DOCUMENTS_BUCKET).remove([path]);
+  signedUrlCache.delete(path);
 }

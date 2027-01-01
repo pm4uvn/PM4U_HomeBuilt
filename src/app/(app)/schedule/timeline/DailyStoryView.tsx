@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui";
-import { PreviewButton } from "@/components/FilePreview";
+import { PreviewButton, PreviewTile } from "@/components/FilePreview";
 import { fmtDate, fmtDateTime, todayVN } from "@/lib/format";
 import type { TodoItem, TodoSource } from "@/services/todo.service";
 import type { StoryDay } from "./dailyStory";
@@ -55,8 +55,7 @@ function StoryItemRow({ item }: { item: TodoItem }) {
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line hover:opacity-80" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
             ))}
           </div>

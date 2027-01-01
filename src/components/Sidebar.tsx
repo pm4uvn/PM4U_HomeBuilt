@@ -4,17 +4,18 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
-// Sắp theo luồng quản lý dự án: Tổng quan -> Khởi tạo -> Hợp đồng -> Thực thi (Tiến độ/Vật tư)
-// -> Tài chính (Dòng tiền/Tài khoản) -> Giám sát rủi ro -> Hồ sơ tham chiếu
+// Sắp theo luồng quản lý dự án: Tổng quan -> Khởi tạo -> Hợp đồng -> Tiến độ/Dòng tiền
+// -> mua sắm/thiết bị -> bảng giá tham chiếu -> tài khoản/rủi ro/hồ sơ.
 const NAV = [
   { href: "/", label: "Tổng quan", icon: "🏠" },
   { href: "/charter", label: "Khởi tạo", icon: "📜" },
   { href: "/contracts", label: "Hợp đồng", icon: "📋" },
   { href: "/schedule", label: "Tiến độ", icon: "📅" },
-  { href: "/materials", label: "Vật tư", icon: "🧱" },
-  { href: "/material-prices", label: "Bảng giá VLXD", icon: "📊" },
-  { href: "/equipment", label: "Thiết bị", icon: "🔌" },
   { href: "/cashflow", label: "Dòng tiền", icon: "💰" },
+  { href: "/materials", label: "Vật tư", icon: "🧱" },
+  { href: "/interior", label: "Nội thất", icon: "🪑" },
+  { href: "/equipment", label: "Thiết bị", icon: "🔌" },
+  { href: "/material-prices", label: "Bảng giá VLXD", icon: "📊" },
   { href: "/accounts", label: "Tài khoản", icon: "🏦" },
   { href: "/risks", label: "Rủi ro", icon: "⚠️" },
   { href: "/issues", label: "Vấn đề", icon: "🐞" },

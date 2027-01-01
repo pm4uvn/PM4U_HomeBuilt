@@ -6,6 +6,28 @@ import { useEffect, useState } from "react";
 
 export type PreviewSibling = { url: string; mimeType: string | null; title: string };
 
+export function PreviewTile({
+  title,
+  size = "md",
+  label = "Ảnh",
+}: {
+  title: string;
+  size?: "sm" | "md" | "lg" | "fill";
+  label?: string;
+}) {
+  const sizeClass = size === "sm" ? "w-10 h-10" : size === "lg" ? "w-14 h-14" : size === "fill" ? "w-full aspect-square" : "w-12 h-12";
+
+  return (
+    <span
+      className={`${sizeClass} rounded border border-line bg-grid text-[10px] text-ink-2 cursor-pointer flex flex-col items-center justify-center leading-tight hover:border-brand`}
+      title={`${label}: ${title}`}
+    >
+      <span aria-hidden>📷</span>
+      <span className="max-w-full px-1 truncate">{label}</span>
+    </span>
+  );
+}
+
 export function PreviewButton({
   url,
   mimeType,
@@ -94,9 +116,9 @@ export function PreviewButton({
             <div className="relative flex-1 min-h-0 rounded-lg overflow-hidden bg-page flex items-center justify-center">
               {isImage ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={current.url} alt={current.title} className="max-w-full max-h-full object-contain" />
+                <img src={current.url} alt={current.title} className="max-w-full max-h-full object-contain" loading="lazy" />
               ) : (
-                <iframe src={current.url} title={current.title} className="w-full h-full border-0" />
+                <iframe src={current.url} title={current.title} className="w-full h-full border-0" loading="lazy" />
               )}
               {gallery && (
                 <>
@@ -128,12 +150,9 @@ export function PreviewButton({
                     onClick={() => setPos(i)}
                     className={`shrink-0 w-12 h-12 rounded border overflow-hidden ${i === pos ? "border-brand" : "border-line opacity-60 hover:opacity-100"}`}
                   >
-                    {g.mimeType?.startsWith("image/") ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={g.url} alt={g.title} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-[10px] text-muted">PDF</div>
-                    )}
+                    <div className="w-full h-full flex items-center justify-center text-[10px] text-muted">
+                      {g.mimeType?.startsWith("image/") ? "Ảnh" : "PDF"}
+                    </div>
                   </button>
                 ))}
               </div>

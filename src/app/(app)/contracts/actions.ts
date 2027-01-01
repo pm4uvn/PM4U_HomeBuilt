@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { computeStageGrossAmount } from "@/lib/payment-calc";
 import { logAudit } from "@/lib/audit";
 import type {
-  VendorType, ContractStatus, PenaltyType, PenaltyBasis, PenaltyParty,
+  VendorType, ContractStatus, ContractCategory, PenaltyType, PenaltyBasis, PenaltyParty,
   DiscountType, VariationReason, PaymentStageStatus,
 } from "@prisma/client";
 
@@ -102,6 +102,7 @@ export async function createContract(projectId: string, fd: FormData) {
       vendorId: str(fd, "vendorId"),
       code: str(fd, "code"),
       title: str(fd, "title"),
+      category: (str(fd, "category") || "OTHER") as ContractCategory,
       contractValue: numOrNull(fd, "contractValue") ?? 0,
       vatRate: Number(str(fd, "vatRate") || 8),
       retentionPct: Number(str(fd, "retentionPct") || 5),
@@ -130,6 +131,7 @@ export async function updateContract(contractId: string, fd: FormData) {
       vendorId: str(fd, "vendorId"),
       code: str(fd, "code"),
       title: str(fd, "title"),
+      category: (str(fd, "category") || "OTHER") as ContractCategory,
       contractValue: numOrNull(fd, "contractValue") ?? 0,
       vatRate: Number(str(fd, "vatRate") || 8),
       retentionPct: Number(str(fd, "retentionPct") || 5),

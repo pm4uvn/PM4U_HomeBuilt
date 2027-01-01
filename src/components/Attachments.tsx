@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useRef } from "react";
-import { PreviewButton } from "@/components/FilePreview";
+import { PreviewButton, PreviewTile } from "@/components/FilePreview";
 import { Button } from "@/components/ui";
 import type { UploadPhotosState } from "@/lib/documents";
 
@@ -47,8 +47,7 @@ export function EntityPhotos({
                 siblings={photos.map((x) => ({ url: x.url, mimeType: "image/jpeg", title: x.title }))}
                 index={i}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={p.url} alt={p.title} className="w-14 h-14 object-cover rounded border border-line cursor-pointer" />
+                <PreviewTile title={p.title} size="lg" />
               </PreviewButton>
               <button
                 type="button"
